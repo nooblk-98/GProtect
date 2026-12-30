@@ -122,6 +122,7 @@ jobs:
     timeout-minutes: 110
     permissions:
       actions: read
+      checks: read
       contents: read
     env:
       COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -152,6 +153,20 @@ jobs:
               break
             fi
           done
+          grep -q . "$GITHUB_OUTPUT" && exit
+          # Codemagic also reports its builds as checks on the commits.
+          gh api "repos/$GITHUB_REPOSITORY/commits?sha=$COMMIT&per_page=10" --jq '.[].sha' |
+          while read -r commit; do
+            git fetch --quiet --depth 1 origin "$commit" || continue
+            [ "$(sources "$commit")" = "$wanted" ] || continue
+            build=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/check-runs" \
+              --jq '[.check_runs[] | select(.app.slug == "codemagic-ci-cd" and .conclusion == "success") | .details_url | split("/") | last][0] // empty')
+            if [ -n "$build" ]; then
+              echo "Using Codemagic build $build of $commit"
+              printf 'build=%s\ncommit=%s\n' "$build" "$commit" >> "$GITHUB_OUTPUT"
+              break
+            fi
+          done
       - uses: actions/download-artifact@v8
         if: steps.earlier.outputs.run != ''
         with:
@@ -164,6 +179,8 @@ jobs:
         env:
           CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
           CODEMAGIC_APP_ID: 6b34bb1b77c855d07d2991a3
+          CODEMAGIC_BUILD: ${{ steps.earlier.outputs.build }}
+          BUILD_COMMIT: ${{ steps.earlier.outputs.commit || env.COMMIT }}
           KIND: ${{ github.ref_type == 'tag' && 'tag' || 'branch' }}
           NAME: ${{ github.head_ref || github.ref_name }}
         run: |
@@ -171,7 +188,7 @@ jobs:
             echo "::error::Add the repository secret CODEMAGIC_API_TOKEN, then run this job again."
             exit 1
           fi
-          exec bash apps/gprotect/packaging/macos/codemagic.sh "$KIND" "$NAME" "$COMMIT" artifacts
+          exec bash apps/gprotect/packaging/macos/codemagic.sh "$KIND" "$NAME" "$BUILD_COMMIT" artifacts
       - uses: actions/upload-artifact@v7
         with:
           name: gprotect-macos-arm64
