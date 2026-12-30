@@ -25,16 +25,19 @@ let shownPrompt = "null";
 let localError = "";
 
 const address = () => $("address").value.trim();
-const currentServer = () => view.servers.find((server) => server.address === address());
+const profile = () => view.servers.find((server) => server.id === view.selected);
+const label = (server) => server.name || server.address;
 
 async function call(command, args) {
+  let result;
   try {
     localError = "";
-    await invoke(command, args);
+    result = await invoke(command, args);
   } catch (error) {
     localError = String(error);
   }
   render();
+  return result;
 }
 
 // --- Rendering ---------------------------------------------------------------
@@ -45,17 +48,16 @@ function render() {
   const online = status === "connected" || status === "reconnecting";
   document.body.dataset.status = status;
   $("status").textContent = STATUS[status];
+  const server = profile();
   // While it reconnects there is a step only when signing in again.
-  $("detail").textContent = view.step || (online ? (view.gateway?.name ?? "") : "");
-  $("server-form").hidden = online;
+  $("detail").textContent = view.step || (online ? (view.gateway?.name ?? "") : server?.name ? server.address : "");
+  $("server-form").hidden = Boolean(server);
   $("facts").hidden = !view.connectedAt;
-  for (const id of ["address", "mode", "saved"]) $(id).disabled = !idle;
-  $("saved").hidden = view.servers.length === 0;
 
   const action = $("action");
   action.textContent = idle ? "Connect" : status === "connecting" ? "Cancel" : "Disconnect";
   const installing = view.update.state === "installing";
-  action.disabled = status === "disconnecting" || (idle && (!address() || installing));
+  action.disabled = status === "disconnecting" || (idle && ((!server && !address()) || installing));
   action.classList.toggle("primary", idle);
 
   $("error").textContent = localError || (view.error?.untrusted ? "" : (view.error?.message ?? ""));
@@ -97,9 +99,14 @@ function renderUpdate() {
 }
 
 function renderServer() {
-  const server = currentServer();
-  const choices = $("mode").value === "portal" ? (server?.gateways ?? []) : [];
-  $("gateway-field").hidden = view.status !== "disconnected" || choices.length === 0;
+  const server = profile();
+  const idle = view.status === "disconnected";
+  $("profile-picker").hidden = !server;
+  $("profile").disabled = !idle;
+  if (!idle) toggleMenu($("profile"), $("profile-menu"), false);
+
+  const choices = server?.mode === "portal" ? server.gateways : [];
+  $("gateway-field").hidden = !idle || choices.length === 0;
   const options = [new Option("Best gateway", ""), ...choices.map(({ name, address }) => new Option(name, address))];
   $("gateway").replaceChildren(...options);
   // A pick the portal no longer offers falls back to automatic.
@@ -108,14 +115,14 @@ function renderServer() {
 
   $("server-options").hidden = !server;
   if (server) {
-    $("options-title").textContent = server.address;
+    $("profile-name").textContent = label(server);
+    $("options-title").textContent = label(server);
     $("hip").checked = server.hip;
     $("trust").checked = server.trustCertificate;
     $("browser").checked = server.browser;
     const file = server.certificate?.path.split(/[\\/]/).pop();
     $("certificate").textContent = file ? `Certificate: ${file}` : "Choose client certificate…";
     $("certificate-remove").hidden = !file;
-    $("remove").disabled = view.status !== "disconnected";
   }
 }
 
@@ -175,11 +182,6 @@ function renderPrompt() {
   (inputs.find((input) => !input.value) ?? inputs[0]).focus();
 }
 
-function selectServer(server) {
-  $("address").value = server?.address ?? "";
-  $("mode").value = server?.mode ?? "portal";
-}
-
 // --- Menus -------------------------------------------------------------------
 
 function toggleMenu(button, menu, open = menu.hidden) {
@@ -189,30 +191,31 @@ function toggleMenu(button, menu, open = menu.hidden) {
 
 function closeMenus() {
   toggleMenu($("more"), $("more-menu"), false);
-  toggleMenu($("saved"), $("saved-menu"), false);
+  toggleMenu($("profile"), $("profile-menu"), false);
 }
 
 $("more").addEventListener("click", () => toggleMenu($("more"), $("more-menu")));
-$("saved").addEventListener("click", () => {
-  $("saved-menu").replaceChildren(
+$("profile").addEventListener("click", () => {
+  $("profile-list").replaceChildren(
     ...view.servers.map((server) => {
-      const item = Object.assign(document.createElement("button"), {
-        type: "button",
-        className: "menu-item",
-        textContent: server.address,
-      });
+      const item = Object.assign(document.createElement("button"), { className: "menu-item profile-item" });
+      if (server.id === view.selected) item.setAttribute("aria-current", "true");
+      item.append(label(server));
+      if (server.name) {
+        item.append(Object.assign(document.createElement("small"), { textContent: server.address }));
+      }
       item.addEventListener("click", () => {
-        selectServer(server);
         closeMenus();
-        render();
+        call("select_profile", { id: server.id });
       });
       return item;
     }),
   );
-  toggleMenu($("saved"), $("saved-menu"));
+  toggleMenu($("profile"), $("profile-menu"));
+  $("profile-list").querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
 });
 document.addEventListener("pointerdown", ({ target }) => {
-  if (!target.closest(".popover, #more, #saved")) closeMenus();
+  if (!target.closest(".popover, #more, #profile")) closeMenus();
 });
 document.addEventListener("keydown", ({ key }) => {
   if (key === "Escape") closeMenus();
@@ -220,7 +223,11 @@ document.addEventListener("keydown", ({ key }) => {
 
 // --- Actions -----------------------------------------------------------------
 
-const connect = () => call("connect", { address: address(), mode: $("mode").value });
+async function connect() {
+  const details = { name: "", address: address(), mode: $("mode").value };
+  const id = profile()?.id ?? (await call("save_profile", { id: null, details }));
+  if (id) await call("connect", { id });
+}
 
 $("action").addEventListener("click", () => (view.status === "disconnected" ? connect() : call("disconnect")));
 $("server-form").addEventListener("submit", (event) => {
@@ -232,14 +239,13 @@ $("address").addEventListener("input", () => {
   view.error = null;
   render();
 });
-$("mode").addEventListener("change", render);
 $("gateway").addEventListener("change", ({ target }) =>
-  call("set_gateway", { address: address(), gateway: target.value || null }),
+  call("set_gateway", { id: view.selected, gateway: target.value || null }),
 );
 
 const saveOptions = () =>
   call("set_options", {
-    address: address(),
+    id: view.selected,
     hip: $("hip").checked,
     trustCertificate: $("trust").checked,
     browser: $("browser").checked,
@@ -254,19 +260,13 @@ $("autostart").addEventListener("change", ({ target }) => call("set_autostart", 
 
 const chooseCertificate = () => {
   closeMenus();
-  return call("choose_certificate", { address: address() });
+  return call("choose_certificate", { id: view.selected });
 };
 $("certificate").addEventListener("click", chooseCertificate);
-$("certificate-remove").addEventListener("click", () => call("remove_certificate", { address: address() }));
+$("certificate-remove").addEventListener("click", () => call("remove_certificate", { id: view.selected }));
 $("choose").addEventListener("click", async () => {
   await chooseCertificate();
-  if (currentServer()?.certificate) connect();
-});
-$("remove").addEventListener("click", async () => {
-  const removed = address();
-  selectServer(view.servers.find((server) => server.address !== removed));
-  closeMenus();
-  await call("remove_server", { address: removed });
+  if (profile()?.certificate) connect();
 });
 $("log").addEventListener("click", () => {
   closeMenus();
@@ -288,31 +288,62 @@ $("sign-in").addEventListener("cancel", (event) => {
   call("answer", { values: null });
 });
 
+// The profile being edited, or null for a new one.
+let edited = null;
+
+function editProfile(server) {
+  closeMenus();
+  edited = server?.id ?? null;
+  $("profile-title").textContent = server ? "Edit profile" : "Add a profile";
+  $("edit-address").value = server?.address ?? "";
+  $("edit-name").value = server?.name ?? "";
+  $("edit-mode").value = server?.mode ?? "portal";
+  $("profile-remove").hidden = !server;
+  $("profile-error").textContent = "";
+  $("profile-editor").showModal();
+}
+
+async function finishEditing(command, args) {
+  try {
+    await invoke(command, args);
+    localError = "";
+    $("profile-editor").close();
+  } catch (error) {
+    $("profile-error").textContent = String(error);
+  }
+}
+
+$("profile-add").addEventListener("click", () => editProfile());
+$("profile-edit").addEventListener("click", () => editProfile(profile()));
+$("profile-cancel").addEventListener("click", () => $("profile-editor").close());
+$("profile-remove").addEventListener("click", () => finishEditing("remove_profile", { id: edited }));
+$("profile-editor").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const details = { name: $("edit-name").value, address: $("edit-address").value, mode: $("edit-mode").value };
+  finishEditing("save_profile", { id: edited, details });
+});
+
 $("untrusted-cancel").addEventListener("click", () => $("untrusted").close());
 $("untrusted-accept").addEventListener("click", async () => {
   $("untrusted").close();
-  const { address, mode, hip, browser } = view.servers[0];
-  await call("set_options", { address, hip, browser, trustCertificate: true });
-  await call("connect", { address, mode });
+  const { id, hip, browser } = profile();
+  await call("set_options", { id, hip, browser, trustCertificate: true });
+  await call("connect", { id });
 });
 
 // --- Start -------------------------------------------------------------------
 
 await listen("view", ({ payload }) => {
-  // A connection can also start from the tray, for another server than typed.
-  if (view.status === "disconnected" && payload.status !== "disconnected") {
-    selectServer(payload.servers[0]);
-    localError = "";
-  }
+  // A connection can also start from the tray.
+  if (view.status === "disconnected" && payload.status !== "disconnected") localError = "";
   const failed = view.status !== "disconnected" && payload.status === "disconnected";
   view = payload;
   render();
   if (failed && view.error?.untrusted) {
-    $("untrusted-server").textContent = view.servers[0].address;
+    $("untrusted-server").textContent = profile().address;
     $("untrusted").showModal();
   }
 });
 view = await invoke("view");
-selectServer(view.servers[0]);
 render();
 setInterval(renderFacts, 1000);

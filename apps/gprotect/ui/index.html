@@ -23,7 +23,6 @@
         <label class="menu-item"><input id="trust" type="checkbox" /> Accept any certificate</label>
         <button id="certificate" class="menu-item"></button>
         <button id="certificate-remove" class="menu-item">Remove certificate</button>
-        <button id="remove" class="menu-item">Remove this server</button>
         <hr />
       </div>
       <label class="menu-item"><input id="reconnect" type="checkbox" /> Reconnect automatically</label>
@@ -43,9 +42,22 @@
         </svg>
       </div>
       <h1 id="status" role="status"></h1>
+      <div id="profile-picker">
+        <button id="profile" aria-haspopup="true" aria-expanded="false">
+          <span class="sr">VPN profile:</span>
+          <span id="profile-name"></span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+        </button>
+        <div id="profile-menu" class="popover" hidden>
+          <div id="profile-list"></div>
+          <hr />
+          <button id="profile-edit" class="menu-item">Edit this profile…</button>
+          <button id="profile-add" class="menu-item">Add a profile…</button>
+        </div>
+      </div>
       <p id="detail"></p>
-      <label id="gateway-field" class="pill"><span class="sr">Gateway</span><select id="gateway"></select></label>
 
+      <!-- Only until there is a profile. -->
       <form id="server-form">
         <label class="mode"><span class="sr">Server type</span>
           <select id="mode">
@@ -53,14 +65,10 @@
             <option value="gateway">Gateway</option>
           </select>
         </label>
-        <div class="combo">
-          <input id="address" aria-label="VPN server address" placeholder="vpn.example.com" autocomplete="off" autocapitalize="off" spellcheck="false" />
-          <button id="saved" type="button" class="icon-button" aria-label="Saved servers" aria-haspopup="true" aria-expanded="false">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-          </button>
-          <div id="saved-menu" class="popover" hidden></div>
-        </div>
+        <input id="address" aria-label="VPN server address" placeholder="vpn.example.com" autocomplete="off" autocapitalize="off" spellcheck="false" />
       </form>
+
+      <label id="gateway-field">Gateway<select id="gateway" class="field"></select></label>
 
       <dl id="facts">
         <div><dt>Time</dt><dd id="duration"></dd></div>
@@ -93,10 +101,30 @@
         <h2 id="sign-in-title"></h2>
         <p id="sign-in-message"></p>
         <div id="sign-in-fields"></div>
-        <p id="sign-in-error" role="alert"></p>
+        <p id="sign-in-error" class="dialog-error" role="alert"></p>
         <div class="buttons">
           <button type="button" id="sign-in-cancel">Cancel</button>
           <button type="submit" class="primary">Continue</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="profile-editor">
+      <form method="dialog">
+        <h2 id="profile-title"></h2>
+        <label>Server address<input id="edit-address" required placeholder="vpn.example.com" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+        <label>Name<input id="edit-name" maxlength="60" placeholder="Optional, such as Work" autocomplete="off" /></label>
+        <label>Server type
+          <select id="edit-mode" class="field">
+            <option value="portal">Portal</option>
+            <option value="gateway">Gateway</option>
+          </select>
+        </label>
+        <p id="profile-error" class="dialog-error" role="alert"></p>
+        <div class="buttons">
+          <button type="button" id="profile-remove">Remove</button>
+          <button type="button" id="profile-cancel">Cancel</button>
+          <button type="submit" class="primary">Save</button>
         </div>
       </form>
     </dialog>
