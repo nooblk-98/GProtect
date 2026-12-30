@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.2
+
+### Added
+
+- An installer for Windows on ARM, such as Copilot+ PCs with a Snapdragon processor.
+
+### Known limits
+
+- Connecting has been tested only on Linux, with a test server. The Windows and Mac installers are built automatically but nobody has connected or updated with them yet.
+- The installers aren't signed, so Windows and macOS show a warning the first time. The README explains how to continue.
+- There is no version for Intel Macs.
+- Client certificates, and security keys that need your own browser, aren't supported yet.
+
 ## 1.1.1
 
 The first release of GProtect, a simple GlobalProtect VPN app for Windows, macOS and Linux.

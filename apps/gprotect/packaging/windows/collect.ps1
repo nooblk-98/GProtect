@@ -1,5 +1,8 @@
 # Gather the files the installer places beside gprotect.exe.
-param([Parameter(Mandatory)][string]$OpenConnect)
+param(
+  [Parameter(Mandatory)][string]$OpenConnect,
+  [ValidateSet('x64', 'arm64')][string]$Architecture = 'x64'
+)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..\..\..").Path
 $target = Join-Path $root 'target\gprotect-windows'
@@ -13,5 +16,6 @@ if ((Get-FileHash $archive).Hash -ne '07C256185D6EE3652E09FA55C0B673E2624B565E02
 $wintun = Join-Path ([IO.Path]::GetTempPath()) 'wintun-0.14.1'
 Expand-Archive $archive $wintun -Force
 
-Copy-Item "$wintun\wintun\bin\amd64\wintun.dll", "$OpenConnect\bin\*.dll" $target
+$driver = if ($Architecture -eq 'arm64') { 'arm64' } else { 'amd64' }
+Copy-Item "$wintun\wintun\bin\$driver\wintun.dll", "$OpenConnect\bin\*.dll" $target
 Copy-Item "$root\target\release\gprotect-tunnel.exe", "$root\target\release\gpauth.exe" $target

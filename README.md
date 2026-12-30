@@ -41,16 +41,16 @@ Type your VPN address, sign in, and you’re connected. GProtect works with comp
 
 | Your computer | Download |
 | --- | --- |
-| Windows 10 or 11 (64-bit) | [Installer (.exe)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect_1.1.1_x64-setup.exe) |
-| Mac with Apple silicon, macOS 15 or later | [Disk image (.dmg)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect_1.1.1_arm64.dmg) |
-| Ubuntu 22.04 or later, Debian 12 or later | [Intel/AMD (.deb)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect_1.1.1_amd64.deb) · [ARM (.deb)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect_1.1.1_arm64.deb) |
-| Fedora | [Intel/AMD (.rpm)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect-1.1.1-1.x86_64.rpm) · [ARM (.rpm)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect-1.1.1-1.aarch64.rpm) |
+| Windows 10 or 11 | [Intel/AMD (.exe)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.2/GProtect_1.1.2_x64-setup.exe) · [ARM (.exe)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.2/GProtect_1.1.2_arm64-setup.exe) |
+| Mac with Apple silicon, macOS 15 or later | [Disk image (.dmg)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.2/GProtect_1.1.2_arm64.dmg) |
+| Ubuntu 22.04 or later, Debian 12 or later | [Intel/AMD (.deb)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.2/GProtect_1.1.2_amd64.deb) · [ARM (.deb)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.2/GProtect_1.1.2_arm64.deb) |
+| Fedora | [Intel/AMD (.rpm)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.2/GProtect-1.1.2-1.x86_64.rpm) · [ARM (.rpm)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.2/GProtect-1.1.2-1.aarch64.rpm) |
 
 ### Supported processors
 
 | System | Intel/AMD (x64) | ARM (arm64) |
 | --- | --- | --- |
-| Windows | ✅ | Planned for the next release |
+| Windows | ✅ | ✅ |
 | macOS | Not available | ✅ Apple silicon (M1 or later) |
 | Linux | ✅ | ✅ |
 
@@ -73,8 +73,8 @@ Open the installer. The app isn’t code-signed yet, so Windows may show a blue 
 Run the line for your system in the folder you downloaded to:
 
 ```sh
-sudo apt install ./GProtect_1.1.1_*.deb   # Ubuntu, Debian
-sudo dnf install ./GProtect-1.1.1-*.rpm   # Fedora
+sudo apt install ./GProtect_1.1.2_*.deb   # Ubuntu, Debian
+sudo dnf install ./GProtect-1.1.2-*.rpm   # Fedora
 ```
 
 ## Connect
@@ -134,7 +134,7 @@ Choose **Open log** in the **•••** menu. The log shows what happened durin
 ## Not available yet
 
 - Sign-in with a client certificate, or with a security key that needs your own browser
-- Windows on ARM (planned for the next release) and Intel Macs
+- Intel Macs
 
 ## Open Source Components
 

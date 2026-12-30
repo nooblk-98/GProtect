@@ -380,7 +380,12 @@ mod platform {
   pub async fn package() -> Option<String> {
     // The uninstaller is there only when the installer put us here.
     let installed = std::env::current_exe().ok()?.with_file_name("uninstall.exe").is_file();
-    (installed && cfg!(target_arch = "x86_64")).then(|| "_x64-setup.exe".into())
+    let arch = match std::env::consts::ARCH {
+      "x86_64" => "x64",
+      "aarch64" => "arm64",
+      _ => return None,
+    };
+    installed.then(|| format!("_{arch}-setup.exe"))
   }
 
   /// Starts the installer, which asks for administrator permission itself. It
@@ -439,6 +444,7 @@ mod tests {
       "GProtect_1.10.0_arm64.deb",
       "GProtect_1.10.0_arm64.dmg",
       "GProtect-1.10.0-1.x86_64.rpm",
+      "GProtect_1.10.0_arm64-setup.exe",
       "GProtect_1.10.0_x64-setup.exe",
       "SHA256SUMS",
     ];
@@ -458,6 +464,10 @@ mod tests {
     assert_eq!(
       selected("v1.10.0", "1.9.9", ".x86_64.rpm").as_deref(),
       Some("GProtect-1.10.0-1.x86_64.rpm")
+    );
+    assert_eq!(
+      selected("v1.10.0", "1.9.9", "_x64-setup.exe").as_deref(),
+      Some("GProtect_1.10.0_x64-setup.exe")
     );
     for (tag, current, package) in [
       ("v1.10.0", "1.10.0", "_amd64.deb"),
