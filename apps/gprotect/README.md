@@ -7,8 +7,8 @@ does and how to install and use it.
 
 GProtect refuses a server whose certificate it cannot verify, and offers to
 connect anyway. That is common for servers used by IP address. Accepting turns
-certificate checks off for that server until you clear **Accept any certificate**
-in the menu, so prefer the server's proper name when it has one.
+certificate checks off for that profile until you clear **Accept any certificate**
+in the menu or change its address, so prefer the server's proper name when it has one.
 
 As in `gpclient`, the tunnel connection itself logs an unverifiable
 certificate but does not refuse it. The sign-in before it does.

@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.1.4
+
+### Added
+
+- **VPN profiles.** Save several VPNs, each with its own name, address, username, gateway, certificate and options. Choose one under the status and press **Connect**.
+- Profiles can be edited, and two profiles can use the same server, for example with different accounts.
+
+### Changed
+
+- Your saved servers become profiles, with their settings. Until you give one a name, it shows its address.
+- **Then connect the VPN** connects to the profile you chose last.
+- Removing a server is now in **Edit this profile…**.
+
+### Known limits
+
+- The new features have been tested only on Linux, with a test server. On Windows and Mac they are built automatically but haven't been tried yet.
+- To change to another profile, disconnect first.
+- The installers aren't signed, so Windows and macOS show a warning the first time. The README explains how to continue.
+- There is no version for Intel Macs.
+
 ## 1.1.3
 
 ### Added

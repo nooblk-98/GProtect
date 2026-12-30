@@ -1,7 +1,7 @@
 //! The app's state, and the one task that drives a connection.
 use std::{
   path::PathBuf,
-  sync::{Arc, Mutex},
+  sync::{Arc, Mutex, MutexGuard},
   time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -19,7 +19,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-  config::{Config, GatewayEntry, Mode, Server},
+  config::{Config, GatewayEntry, Server},
   helper::Helper,
   sign_in::{Memory, Prompt, SignIn, SignedIn, Update, is_cancelled, is_rejection},
   update::{self, UpdateState},
@@ -85,6 +85,8 @@ pub struct View {
   pub received: u64,
   pub sent: u64,
   pub servers: Vec<Server>,
+  /// The id of the profile to connect with.
+  pub selected: Option<u32>,
   pub auto_reconnect: bool,
   pub connect_at_start: bool,
   /// Whether the app starts with the computer.
@@ -163,17 +165,32 @@ impl App {
   }
 
   pub fn configure(&self, change: impl FnOnce(&mut Config)) {
-    let view = {
-      let mut inner = self.inner.lock().unwrap();
-      change(&mut inner.config);
+    let inner = self.inner.lock().unwrap();
+    self.apply(inner, change);
+  }
+
+  /// Changes profiles, which must stay as they are while one is in use.
+  pub fn configure_profiles<T>(&self, change: impl FnOnce(&mut Config) -> anyhow::Result<T>) -> anyhow::Result<T> {
+    let mut inner = self.inner.lock().unwrap();
+    anyhow::ensure!(inner.view.status == Status::Disconnected, "Disconnect the VPN first");
+    // It may be about another profile, or about what is being corrected.
+    inner.view.error = None;
+    self.apply(inner, change)
+  }
+
+  fn apply<T>(&self, mut inner: MutexGuard<Inner>, change: impl FnOnce(&mut Config) -> T) -> T {
+    let (result, view) = {
+      let result = change(&mut inner.config);
       if let Err(error) = inner.config.save(&self.config_path) {
         log::warn!("Could not save the settings: {error:#}");
       }
       let Inner { config, view, .. } = &mut *inner;
       view.show_config(config);
-      view.clone()
+      (result, view.clone())
     };
+    drop(inner);
     self.publish(view);
+    result
   }
 
   pub fn set_autostart(&self, enabled: bool) -> anyhow::Result<()> {
@@ -194,23 +211,26 @@ impl App {
     }
     if background
       && config.connect_at_start
-      && let Some(server) = config.servers.first()
+      && let Some(server) = config.current()
     {
       // The network may not be up yet.
-      self.start(&server.address, server.mode, true);
+      self.start(server.id, true);
     }
     !background
   }
 
-  pub fn connect(&self, address: &str, mode: Mode) {
-    self.start(address, mode, false);
+  pub fn connect(&self, id: u32) {
+    self.start(id, false);
   }
 
   /// `patient` waits for the network instead of failing without it.
-  fn start(&self, address: &str, mode: Mode, patient: bool) {
+  fn start(&self, id: u32, patient: bool) {
     let cancel = CancellationToken::new();
-    {
+    let server = {
       let mut inner = self.inner.lock().unwrap();
+      let Some(server) = inner.config.find(id).cloned() else {
+        return;
+      };
       // Installing an update replaces the programs a connection needs.
       let installing = matches!(inner.view.update, UpdateState::Installing { .. });
       if inner.view.status != Status::Disconnected || installing {
@@ -220,9 +240,9 @@ impl App {
       inner.view.status = Status::Connecting;
       inner.view.error = None;
       inner.cancel = Some(cancel.clone());
-    }
-    let mut server = Server::default();
-    self.configure(|config| server = config.select(address, mode).clone());
+      server
+    };
+    self.configure(|config| config.selected = Some(id));
 
     let app = self.clone();
     tauri::async_runtime::spawn(async move {
@@ -453,19 +473,19 @@ impl App {
   }
 
   async fn sign_in(&self, server: Server, memory: &mut Memory, cancel: &CancellationToken) -> anyhow::Result<SignedIn> {
-    let address = server.address.clone();
+    let id = server.id;
     let (updates, mut received) = mpsc::unbounded_channel();
     let sign_in = SignIn::new(server, memory, updates, cancel.clone()).run();
     tokio::pin!(sign_in);
     let signed_in = loop {
       tokio::select! {
         biased;
-        Some(update) = received.recv() => self.sign_in_update(&address, update),
+        Some(update) = received.recv() => self.sign_in_update(id, update),
         result = &mut sign_in => break result?,
       }
     };
     while let Ok(update) = received.try_recv() {
-      self.sign_in_update(&address, update);
+      self.sign_in_update(id, update);
     }
     Ok(signed_in)
   }
@@ -495,7 +515,7 @@ impl App {
     Ok(())
   }
 
-  fn sign_in_update(&self, address: &str, update: Update) {
+  fn sign_in_update(&self, id: u32, update: Update) {
     match update {
       Update::Step(step) => self.update(|view| view.step = step),
       Update::Prompt(prompt, answer) => {
@@ -505,12 +525,12 @@ impl App {
         crate::show_window(&self.handle);
       }
       Update::Username(username) => self.configure(|config| {
-        if let Some(server) = config.find(address) {
+        if let Some(server) = config.find(id) {
           server.username = username;
         }
       }),
       Update::Gateways(gateways) => self.configure(|config| {
-        if let Some(server) = config.find(address) {
+        if let Some(server) = config.find(id) {
           server.gateways = gateways;
         }
       }),
@@ -572,6 +592,7 @@ impl App {
 impl View {
   fn show_config(&mut self, config: &Config) {
     self.servers = config.servers.clone();
+    self.selected = config.current().map(|server| server.id);
     self.auto_reconnect = config.auto_reconnect;
     self.connect_at_start = config.connect_at_start;
   }
@@ -581,6 +602,7 @@ impl View {
     *self = View {
       status,
       servers: std::mem::take(&mut self.servers),
+      selected: self.selected,
       auto_reconnect: self.auto_reconnect,
       connect_at_start: self.connect_at_start,
       autostart: self.autostart,

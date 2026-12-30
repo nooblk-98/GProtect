@@ -10,7 +10,7 @@ use std::{fs::OpenOptions, io::Write, path::PathBuf, time::Duration};
 
 use anyhow::Context;
 use app::{App, Status, View};
-use config::{CertificateFile, Mode, clean_address};
+use config::{CertificateFile, Details};
 use tauri::{
   AppHandle, Manager, RunEvent, State, WindowEvent,
   menu::{Menu, MenuItem},
@@ -32,10 +32,36 @@ fn view(app: State<App>) -> View {
 }
 
 #[tauri::command]
-fn connect(app: State<App>, address: String, mode: Mode) -> Result<(), String> {
-  let address = clean_address(&address).map_err(|error| error.to_string())?;
-  app.connect(&address, mode);
-  Ok(())
+fn connect(app: State<App>, id: u32) {
+  app.connect(id);
+}
+
+/// Adds a profile when there is no id. Returns the id.
+#[tauri::command]
+fn save_profile(app: State<App>, id: Option<u32>, details: Details) -> Result<u32, String> {
+  app
+    .configure_profiles(|config| config.save_profile(id, details))
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn select_profile(app: State<App>, id: u32) -> Result<(), String> {
+  app
+    .configure_profiles(|config| {
+      config.selected = Some(id);
+      Ok(())
+    })
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn remove_profile(app: State<App>, id: u32) -> Result<(), String> {
+  app
+    .configure_profiles(|config| {
+      config.remove(id);
+      Ok(())
+    })
+    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -49,18 +75,18 @@ fn answer(app: State<App>, values: Option<Vec<String>>) {
 }
 
 #[tauri::command]
-fn set_gateway(app: State<App>, address: String, gateway: Option<String>) {
+fn set_gateway(app: State<App>, id: u32, gateway: Option<String>) {
   app.configure(|config| {
-    if let Some(server) = config.find(&address) {
+    if let Some(server) = config.find(id) {
       server.gateway = gateway;
     }
   });
 }
 
 #[tauri::command]
-fn set_options(app: State<App>, address: String, hip: bool, trust_certificate: bool, browser: bool) {
+fn set_options(app: State<App>, id: u32, hip: bool, trust_certificate: bool, browser: bool) {
   app.configure(|config| {
-    if let Some(server) = config.find(&address) {
+    if let Some(server) = config.find(id) {
       server.hip = hip;
       server.trust_certificate = trust_certificate;
       server.browser = browser;
@@ -84,14 +110,14 @@ fn set_autostart(app: State<App>, enabled: bool) -> Result<(), String> {
 /// Lets the user pick a client certificate, and its key when that is in a file
 /// of its own. Cancelling changes nothing.
 #[tauri::command]
-async fn choose_certificate(handle: AppHandle, app: State<'_, App>, address: String) -> Result<(), String> {
+async fn choose_certificate(handle: AppHandle, app: State<'_, App>, id: u32) -> Result<(), String> {
   let certificate = tauri::async_runtime::spawn_blocking(move || pick_certificate(&handle))
     .await
     .map_err(|error| error.to_string())?
     .map_err(|error| error.to_string())?;
   if certificate.is_some() {
     app.configure(|config| {
-      if let Some(server) = config.find(&address) {
+      if let Some(server) = config.find(id) {
         server.certificate = certificate;
       }
     });
@@ -100,9 +126,9 @@ async fn choose_certificate(handle: AppHandle, app: State<'_, App>, address: Str
 }
 
 #[tauri::command]
-fn remove_certificate(app: State<App>, address: String) {
+fn remove_certificate(app: State<App>, id: u32) {
   app.configure(|config| {
-    if let Some(server) = config.find(&address) {
+    if let Some(server) = config.find(id) {
       server.certificate = None;
     }
   });
@@ -148,11 +174,6 @@ fn pick_file(handle: &AppHandle, title: &str, extensions: &[&str]) -> anyhow::Re
       .context("The file’s name has unusual characters. Rename it and try again")?
       .to_string(),
   ))
-}
-
-#[tauri::command]
-fn remove_server(app: State<App>, address: String) {
-  app.configure(|config| config.remove(&address));
 }
 
 #[tauri::command]
@@ -236,9 +257,9 @@ fn build_tray(handle: &AppHandle) -> tauri::Result<()> {
       "toggle" => {
         let app = handle.state::<App>();
         let view = app.view();
-        match (view.status, view.servers.first()) {
-          (Status::Disconnected, Some(server)) => {
-            app.connect(&server.address, server.mode);
+        match (view.status, view.selected) {
+          (Status::Disconnected, Some(id)) => {
+            app.connect(id);
             show_window(handle);
           }
           (Status::Disconnected, None) => show_window(handle),
@@ -289,6 +310,9 @@ fn main() -> anyhow::Result<()> {
     .invoke_handler(tauri::generate_handler![
       view,
       connect,
+      save_profile,
+      select_profile,
+      remove_profile,
       disconnect,
       answer,
       set_gateway,
@@ -297,7 +321,6 @@ fn main() -> anyhow::Result<()> {
       set_autostart,
       choose_certificate,
       remove_certificate,
-      remove_server,
       open_log,
       open_repository,
       check_for_updates,

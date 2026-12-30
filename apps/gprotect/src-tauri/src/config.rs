@@ -29,9 +29,14 @@ pub struct CertificateFile {
   pub key: Option<String>,
 }
 
+/// A VPN profile: a server and how to connect to it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Server {
+  /// Stays the same when the profile is edited. 0 until it is in a `Config`.
+  pub id: u32,
+  /// What the user calls this profile. Empty shows the address.
+  pub name: String,
   pub address: String,
   pub mode: Mode,
   pub username: String,
@@ -48,11 +53,30 @@ pub struct Server {
   pub certificate: Option<CertificateFile>,
 }
 
+impl Server {
+  pub fn label(&self) -> &str {
+    if self.name.is_empty() {
+      &self.address
+    } else {
+      &self.name
+    }
+  }
+}
+
+/// What the user enters for a profile.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Details {
+  pub name: String,
+  pub address: String,
+  pub mode: Mode,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Config {
-  /// Most recently used first.
   pub servers: Vec<Server>,
+  /// The profile to connect with. Without one, the first is used.
+  pub selected: Option<u32>,
   /// Sign in again when the VPN connection is lost.
   pub auto_reconnect: bool,
   /// Connect when the app starts with the computer.
@@ -65,6 +89,7 @@ impl Default for Config {
   fn default() -> Self {
     Self {
       servers: Vec::new(),
+      selected: None,
       auto_reconnect: true,
       connect_at_start: false,
       updating: false,
@@ -74,13 +99,24 @@ impl Default for Config {
 
 impl Config {
   pub fn load(path: &Path) -> Self {
-    match std::fs::read(path) {
+    let mut config = match std::fs::read(path) {
       Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
         log::warn!("Ignoring unreadable settings: {error}");
         Self::default()
       }),
       Err(_) => Self::default(),
+    };
+    // Up to version 1.1.3, servers had no id and the latest one came first.
+    for index in 0..config.servers.len() {
+      if config.servers[index].id == 0 {
+        config.servers[index].id = config.next_id();
+      }
     }
+    config
+  }
+
+  fn next_id(&self) -> u32 {
+    self.servers.iter().map(|server| server.id).max().unwrap_or(0) + 1
   }
 
   /// Replace the file in one step, so a crash cannot leave half of it.
@@ -93,27 +129,58 @@ impl Config {
     Ok(())
   }
 
-  pub fn find(&mut self, address: &str) -> Option<&mut Server> {
-    self.servers.iter_mut().find(|server| server.address == address)
+  pub fn find(&mut self, id: u32) -> Option<&mut Server> {
+    self.servers.iter_mut().find(|server| server.id == id)
   }
 
-  /// Move the server to the front, adding it if it is new.
-  pub fn select(&mut self, address: &str, mode: Mode) -> &mut Server {
-    let mut server = match self.servers.iter().position(|server| server.address == address) {
-      Some(index) => self.servers.remove(index),
+  pub fn current(&self) -> Option<&Server> {
+    self
+      .servers
+      .iter()
+      .find(|server| Some(server.id) == self.selected)
+      .or(self.servers.first())
+  }
+
+  /// Change the profile with this id, or add one, and select it.
+  pub fn save_profile(&mut self, id: Option<u32>, details: Details) -> anyhow::Result<u32> {
+    let address = clean_address(&details.address)?;
+    let mut server = match id {
+      Some(id) => self.find(id).context("This profile was removed")?.clone(),
       None => Server {
-        address: address.to_string(),
+        id: self.next_id(),
         hip: true,
         ..Server::default()
       },
     };
-    server.mode = mode;
-    self.servers.insert(0, server);
-    &mut self.servers[0]
+    if server.address != address {
+      // These were about the old server. Above all, trust must not carry over.
+      server.gateways.clear();
+      server.gateway = None;
+      server.trust_certificate = false;
+    }
+    server.name = details.name.trim().to_string();
+    server.address = address;
+    server.mode = details.mode;
+    let label = server.label().to_lowercase();
+    anyhow::ensure!(
+      !self
+        .servers
+        .iter()
+        .any(|other| other.id != server.id && other.label().to_lowercase() == label),
+      "There is already a profile called “{}”. Choose another name",
+      server.label()
+    );
+    let id = server.id;
+    match self.find(id) {
+      Some(saved) => *saved = server,
+      None => self.servers.push(server),
+    }
+    self.selected = Some(id);
+    Ok(id)
   }
 
-  pub fn remove(&mut self, address: &str) {
-    self.servers.retain(|server| server.address != address);
+  pub fn remove(&mut self, id: u32) {
+    self.servers.retain(|server| server.id != id);
   }
 }
 
@@ -148,19 +215,70 @@ mod tests {
     }
   }
 
+  fn details(name: &str, address: &str) -> Details {
+    Details {
+      name: name.into(),
+      address: address.into(),
+      mode: Mode::Portal,
+    }
+  }
+
   #[test]
-  fn selecting_keeps_choices_and_moves_the_server_first() {
+  fn profiles_are_added_edited_and_removed() {
     let mut config = Config::default();
-    config.select("a", Mode::Portal).gateway = Some("gw".into());
-    config.select("b", Mode::Gateway);
-    config.select("a", Mode::Portal);
+    assert_eq!(config.current(), None);
+    let work = config
+      .save_profile(None, details(" Work ", "https://a.example"))
+      .unwrap();
+    let home = config.save_profile(None, details("", "b.example")).unwrap();
+    assert_eq!(config.current().unwrap().label(), "b.example");
+    assert_eq!(config.servers[0].label(), "Work");
+
+    // The order and the id stay, and so do the options.
+    config.find(work).unwrap().hip = false;
+    config.save_profile(Some(work), details("Office", "a.example")).unwrap();
     assert_eq!(
-      config.servers.iter().map(|s| s.address.as_str()).collect::<Vec<_>>(),
-      ["a", "b"]
+      config.servers.iter().map(Server::label).collect::<Vec<_>>(),
+      ["Office", "b.example"]
     );
-    assert_eq!(config.servers[0].gateway.as_deref(), Some("gw"));
-    config.remove("a");
+    assert_eq!(config.current().unwrap().id, work);
+    assert!(!config.servers[0].hip);
+
+    config.remove(work);
+    assert_eq!(config.current().unwrap().id, home);
+    assert!(config.save_profile(Some(work), details("Office", "a.example")).is_err());
     assert_eq!(config.servers.len(), 1);
+  }
+
+  #[test]
+  fn two_profiles_can_share_a_server_but_not_a_name() {
+    let mut config = Config::default();
+    let first = config.save_profile(None, details("", "a.example")).unwrap();
+    config.save_profile(None, details("Admin", "a.example")).unwrap();
+    for (id, name, address) in [
+      (None, "admin", "b.example"),
+      (None, "", "a.example"),
+      (Some(first), "Admin", "a.example"),
+    ] {
+      assert!(config.save_profile(id, details(name, address)).is_err(), "{name:?}");
+    }
+    assert_eq!(config.servers.len(), 2);
+    assert_eq!(config.servers[0].name, "");
+  }
+
+  #[test]
+  fn a_new_address_forgets_what_was_about_the_old_server() {
+    let mut config = Config::default();
+    let id = config.save_profile(None, details("Work", "a.example")).unwrap();
+    let server = config.find(id).unwrap();
+    server.trust_certificate = true;
+    server.gateway = Some("gw".into());
+    server.username = "alice".into();
+    config.save_profile(Some(id), details("Office", "a.example")).unwrap();
+    assert!(config.servers[0].trust_certificate && config.servers[0].gateway.is_some());
+    config.save_profile(Some(id), details("Office", "b.example")).unwrap();
+    assert!(!config.servers[0].trust_certificate && config.servers[0].gateway.is_none());
+    assert_eq!(config.servers[0].username, "alice");
   }
 
   #[test]
@@ -168,13 +286,20 @@ mod tests {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("nested/settings.json");
     let mut config = Config::default();
-    config.select("a", Mode::Gateway);
+    config.save_profile(None, details("Work", "a")).unwrap();
     config.save(&path).unwrap();
     assert_eq!(Config::load(&path), config);
     // Written by version 1.1.2.
-    std::fs::write(&path, r#"{"servers":[{"address":"a","mode":"gateway","hip":true}]}"#).unwrap();
-    let old = Config::load(&path);
+    std::fs::write(
+      &path,
+      r#"{"servers":[{"address":"a","mode":"gateway","hip":true},{"address":"b","username":"alice"}]}"#,
+    )
+    .unwrap();
+    let mut old = Config::load(&path);
     assert!(old.auto_reconnect && !old.connect_at_start && old.servers[0].hip);
+    assert_eq!(old.servers.iter().map(|server| server.id).collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(old.current().unwrap().label(), "a");
+    assert_eq!(old.find(2).unwrap().username, "alice");
     std::fs::write(&path, "{").unwrap();
     assert_eq!(Config::load(&path), Config::default());
   }

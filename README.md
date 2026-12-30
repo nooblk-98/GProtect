@@ -11,6 +11,7 @@
 <p align="center">
   <a href="#download">Download</a> ·
   <a href="#connect">Connect</a> ·
+  <a href="#profiles">Profiles</a> ·
   <a href="#updates">Updates</a> ·
   <a href="#options">Options</a> ·
   <a href="#troubleshooting">Troubleshooting</a> ·
@@ -21,7 +22,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/gprotect-showcase-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/images/gprotect-showcase-light.png">
-    <img alt="Two GProtect windows: ready to connect to vpn.example.com, and connected with the time, VPN address and data used" src="docs/images/gprotect-showcase-light.png" width="640">
+    <img alt="Two GProtect windows: ready to connect with the Work profile, and connected with the time, VPN address and data used" src="docs/images/gprotect-showcase-light.png" width="640">
   </picture>
 </p>
 
@@ -34,7 +35,8 @@ Type your VPN address, sign in, and you’re connected. GProtect works with comp
 - **Reconnects by itself** after sleep or a network change.
 - **Starts with your computer** if you like, and can connect right away.
 - **Picks the best gateway for you,** or lets you choose one.
-- **Remembers your servers and username.** It never saves your password. It keeps it in memory while the VPN is on, only to reconnect.
+- **Keeps several VPN profiles,** each with its own name and settings, so you can choose one and connect.
+- **Remembers your username.** It never saves your password. It keeps it in memory while the VPN is on, only to reconnect.
 - **Stays out of the way** in the system tray or menu bar while you’re connected.
 - **Restores your network settings** when you disconnect.
 - **Updates itself.** When a new version is out, press **Update** and the app does the rest.
@@ -44,10 +46,10 @@ Type your VPN address, sign in, and you’re connected. GProtect works with comp
 
 | Your computer | Download |
 | --- | --- |
-| Windows 10 or 11 | [Intel/AMD (.exe)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.3/GProtect_1.1.3_x64-setup.exe) · [ARM (.exe)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.3/GProtect_1.1.3_arm64-setup.exe) |
-| Mac with Apple silicon, macOS 15 or later | [Disk image (.dmg)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.3/GProtect_1.1.3_arm64.dmg) |
-| Ubuntu 22.04 or later, Debian 12 or later | [Intel/AMD (.deb)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.3/GProtect_1.1.3_amd64.deb) · [ARM (.deb)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.3/GProtect_1.1.3_arm64.deb) |
-| Fedora | [Intel/AMD (.rpm)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.3/GProtect-1.1.3-1.x86_64.rpm) · [ARM (.rpm)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.3/GProtect-1.1.3-1.aarch64.rpm) |
+| Windows 10 or 11 | [Intel/AMD (.exe)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.4/GProtect_1.1.4_x64-setup.exe) · [ARM (.exe)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.4/GProtect_1.1.4_arm64-setup.exe) |
+| Mac with Apple silicon, macOS 15 or later | [Disk image (.dmg)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.4/GProtect_1.1.4_arm64.dmg) |
+| Ubuntu 22.04 or later, Debian 12 or later | [Intel/AMD (.deb)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.4/GProtect_1.1.4_amd64.deb) · [ARM (.deb)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.4/GProtect_1.1.4_arm64.deb) |
+| Fedora | [Intel/AMD (.rpm)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.4/GProtect-1.1.4-1.x86_64.rpm) · [ARM (.rpm)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.4/GProtect-1.1.4-1.aarch64.rpm) |
 
 ### Supported processors
 
@@ -76,8 +78,8 @@ Open the installer. The app isn’t code-signed yet, so Windows may show a blue 
 Run the line for your system in the folder you downloaded to:
 
 ```sh
-sudo apt install ./GProtect_1.1.3_*.deb   # Ubuntu, Debian
-sudo dnf install ./GProtect-1.1.3-*.rpm   # Fedora
+sudo apt install ./GProtect_1.1.4_*.deb   # Ubuntu, Debian
+sudo dnf install ./GProtect-1.1.4-*.rpm   # Fedora
 ```
 
 ## Connect
@@ -87,6 +89,24 @@ sudo dnf install ./GProtect-1.1.3-*.rpm   # Fedora
 3. Your computer asks for administrator permission, because a VPN changes network settings. Approve it.
 
 The shield turns green when you’re connected. You can close the window and the VPN stays on. Open it again from the tray or menu bar icon, and choose **Disconnect** when you’re done.
+
+## Profiles
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/gprotect-profiles-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/gprotect-profiles-light.png">
+    <img alt="The GProtect profile list with three VPNs, and the form for adding a profile" src="docs/images/gprotect-profiles-light.png" width="640">
+  </picture>
+</p>
+
+If you use more than one VPN, make a profile for each. The first address you connect to becomes your first profile.
+
+- **Add one:** press the profile name under the status and choose **Add a profile…**. Enter the server address, and a name such as “Work” if you like.
+- **Connect with one:** press the profile name, choose a profile, then **Connect**. If you’re connected, disconnect first.
+- **Change or remove one:** choose it, then **Edit this profile…** in the same list.
+
+Each profile keeps its own username, gateway, certificate and options.
 
 ## Updates
 
@@ -108,23 +128,22 @@ Your version is at the bottom of the window, with a button to check for updates 
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/gprotect-details-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/images/gprotect-details-light.png">
-    <img alt="The GProtect sign-in form, and the menu with options for the current server" src="docs/images/gprotect-details-light.png" width="640">
+    <img alt="The GProtect sign-in form, and the menu with options for the current profile" src="docs/images/gprotect-details-light.png" width="640">
   </picture>
 </p>
 
-- **Gateway:** after your first sign-in, choose one under the status, or leave **Best gateway**.
-- **Saved servers:** use the arrow in the address box to switch between them.
+- **Gateway:** after your first sign-in, choose one above **Connect**, or leave **Best gateway**.
 - **Send host report (HIP):** in the **•••** menu. Some organizations need this report about your computer before they allow access.
 - **Sign in with my browser:** in the **•••** menu. Opens your organization’s sign-in page in your own browser instead of a GProtect window. If the server doesn’t allow that, GProtect uses its own window.
 - **Choose client certificate:** in the **•••** menu. For organizations that give you a certificate file (`.p12`, `.pfx` or `.pem`). GProtect asks for its password when you connect.
 - **Reconnect automatically:** in the **•••** menu, and on from the start. When the connection drops, GProtect gets it back. If your sign-in has expired, it signs in again, and asks you only when it needs a new code or web sign-in.
-- **Start with the computer:** in the **•••** menu. GProtect starts quietly in the tray or menu bar. Turn on **Then connect the VPN** to connect to your latest server too. You still enter your password and approve the administrator prompt, because GProtect saves neither.
-- **Accept any certificate:** in the **•••** menu. Turns off certificate checks for that server, so leave it off unless your VPN administrator says otherwise.
+- **Start with the computer:** in the **•••** menu. GProtect starts quietly in the tray or menu bar. Turn on **Then connect the VPN** to connect with the profile you chose last too. You still enter your password and approve the administrator prompt, because GProtect saves neither.
+- **Accept any certificate:** in the **•••** menu. Turns off certificate checks for that profile, so leave it off unless your VPN administrator says otherwise.
 
 ## Troubleshooting
 
 **“Can’t verify this server”**
-Check the address first. Use the server’s name instead of an IP address if you have one. Choose **Connect anyway** only if your VPN administrator says to expect this message.
+Check the address first, in **Edit this profile…**. Use the server’s name instead of an IP address if you have one. Choose **Connect anyway** only if your VPN administrator says to expect this message.
 
 **The server doesn’t accept my sign-in**
 Check your username and password, and try again. If your organization uses codes, wait for a new one.
