@@ -9,7 +9,12 @@ contents="$app/Contents"
 tunnel="$contents/Helpers/gprotect-tunnel"
 
 openconnect=$(sh "$root/scripts/macos-openconnect-library.sh" "$root/target/release/gprotect-tunnel")
-dylibbundler -od -b -x "$tunnel" -d "$contents/Frameworks" -p @executable_path/../Frameworks/ \
+# The app and the sign-in helper use GnuTLS too, to read client certificates.
+programs=()
+for program in "$contents"/Helpers/* "$contents"/MacOS/*; do
+  programs+=(-x "$program")
+done
+dylibbundler -od -b "${programs[@]}" -d "$contents/Frameworks" -p @executable_path/../Frameworks/ \
   -s "$(dirname "$openconnect")" </dev/null
 
 # Nothing may still point at Homebrew or the build directory.
