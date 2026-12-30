@@ -1,6 +1,6 @@
 # Builds the Mac app on Codemagic, for when GitHub has no Mac machine free.
 # It does the same as the "macos" job in .github/workflows/gprotect.yaml.
-# Start it by hand in Codemagic: it does not run on its own.
+# That workflow starts it when it has to; it can also be started by hand.
 workflows:
   gprotect-macos:
     name: GProtect for macOS

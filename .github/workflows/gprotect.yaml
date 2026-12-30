@@ -162,6 +162,59 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # If no GitHub Mac has started after a few minutes, Codemagic builds the app.
+  # Its free minutes are limited, so it is not asked while a GitHub Mac is at work.
+  macos-codemagic:
+    needs: find-build
+    if: >-
+      needs.find-build.outputs.run == '' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Wait for a GitHub Mac
+        id: github
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for _ in $(seq 9); do
+            started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=50" \
+              --jq '[.jobs[] | select(.name | startswith("macos (")) | select(.status == "in_progress" or .conclusion == "success")] | length')
+            if [ "$started" -gt 0 ]; then
+              echo "A GitHub Mac is building the app"
+              echo "started=true" >> "$GITHUB_OUTPUT"
+              exit
+            fi
+            sleep 20
+          done
+      - name: Build on Codemagic
+        if: steps.github.outputs.started != 'true'
+        env:
+          CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+          CODEMAGIC_APP_ID: 6b34bb1b77c855d07d2991a3
+          KIND: ${{ github.ref_type == 'tag' && 'tag' || 'branch' }}
+          NAME: ${{ github.head_ref || github.ref_name }}
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ -z "$CODEMAGIC_API_TOKEN" ]; then
+            echo "::error::Add the repository secret CODEMAGIC_API_TOKEN, then run this job again."
+            exit 1
+          fi
+          exec bash apps/gprotect/packaging/macos/codemagic.sh "$KIND" "$NAME" "$COMMIT" artifacts
+      - uses: actions/upload-artifact@v7
+        if: steps.github.outputs.started != 'true'
+        with:
+          name: gprotect-macos-arm64
+          path: artifacts/*
+          if-no-files-found: error
+          overwrite: true
+
   windows:
     needs: find-build
     if: needs.find-build.outputs.run == ''
@@ -230,7 +283,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [find-build, linux, macos, windows]
+    needs: [find-build, linux, macos, macos-codemagic, windows]
     if: ${{ !cancelled() && github.ref_type == 'tag' && needs.find-build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
