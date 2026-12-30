@@ -33,9 +33,8 @@ fi
 
 shown=
 while :; do
-  # A new build can be unknown for a moment.
-  if state=$(call "$api/builds/$build" 2>/dev/null); then
-    status=$(jq -r '.data.status' <<<"$state")
+  # A new build can be unknown for a moment, and now and then the answer is not JSON.
+  if state=$(call "$api/builds/$build" 2>/dev/null) && status=$(jq -er '.data.status' <<<"$state" 2>/dev/null); then
     if [ "$status" != "$shown" ]; then
       echo "Codemagic: $status"
       shown=$status
