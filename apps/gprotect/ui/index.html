@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>GProtect</title>
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="main.js"></script>
+  </head>
+  <body>
+    <button id="more" class="icon-button" aria-label="More options" aria-haspopup="true" aria-expanded="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" /></svg>
+    </button>
+    <div id="more-menu" class="popover" hidden>
+      <div id="server-options">
+        <p id="options-title" class="menu-title"></p>
+        <label class="menu-item"><input id="hip" type="checkbox" /> Send host report (HIP)</label>
+        <label class="menu-item"><input id="trust" type="checkbox" /> Accept any certificate</label>
+        <button id="remove" class="menu-item">Remove this server</button>
+        <hr />
+      </div>
+      <button id="log" class="menu-item">Open log</button>
+      <button id="quit" class="menu-item">Quit</button>
+      <p id="version" class="menu-title"></p>
+    </div>
+
+    <main>
+      <div id="badge" aria-hidden="true">
+        <svg viewBox="0 0 48 48">
+          <path class="shield" d="M24 5l16 6v12c0 10-6.5 16.5-16 20.500C14.500 39.500 8 33 8 23V11z" />
+          <path class="mark idle" d="M24 16v10M24 32v.1" />
+          <path class="mark on" d="M17 24l5 5 9-10" />
+        </svg>
+      </div>
+      <h1 id="status" role="status"></h1>
+      <p id="detail"></p>
+      <label id="gateway-field" class="pill"><span class="sr">Gateway</span><select id="gateway"></select></label>
+
+      <form id="server-form">
+        <label class="mode"><span class="sr">Server type</span>
+          <select id="mode">
+            <option value="portal">Portal</option>
+            <option value="gateway">Gateway</option>
+          </select>
+        </label>
+        <div class="combo">
+          <input id="address" aria-label="VPN server address" placeholder="vpn.example.com" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          <button id="saved" type="button" class="icon-button" aria-label="Saved servers" aria-haspopup="true" aria-expanded="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+          </button>
+          <div id="saved-menu" class="popover" hidden></div>
+        </div>
+      </form>
+
+      <dl id="facts">
+        <div><dt>Time</dt><dd id="duration"></dd></div>
+        <div><dt>VPN address</dt><dd id="ip"></dd></div>
+        <div><dt>Received</dt><dd id="received"></dd></div>
+        <div><dt>Sent</dt><dd id="sent"></dd></div>
+      </dl>
+
+      <button id="action" class="primary"></button>
+      <p id="error" role="alert"></p>
+    </main>
+
+    <dialog id="sign-in">
+      <form method="dialog">
+        <h2 id="sign-in-title"></h2>
+        <p id="sign-in-message"></p>
+        <div id="sign-in-fields"></div>
+        <p id="sign-in-error" role="alert"></p>
+        <div class="buttons">
+          <button type="button" id="sign-in-cancel">Cancel</button>
+          <button type="submit" class="primary">Continue</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="untrusted">
+      <h2>Can’t verify this server</h2>
+      <p>The certificate for <strong id="untrusted-server"></strong> isn’t trusted by this computer. This is common when connecting to an IP address, but it can also mean someone is intercepting the connection.</p>
+      <p>Continue only if your VPN administrator says this is expected.</p>
+      <div class="buttons">
+        <button type="button" id="untrusted-accept">Connect anyway</button>
+        <button type="button" id="untrusted-cancel" class="primary" autofocus>Go back</button>
+      </div>
+    </dialog>
+  </body>
+</html>

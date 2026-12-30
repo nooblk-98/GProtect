@@ -20,6 +20,10 @@
 
 GP Connect is an independent project. It is not affiliated with or endorsed by Palo Alto Networks, Inc.
 
+## GProtect desktop app
+
+This repository also contains [GProtect](apps/gprotect/README.md), a small, free and open-source window for the same VPN engine on Windows, macOS and Linux. It is separate from GP Connect, the commercial desktop app described below.
+
 ## Features
 
 - Browser-based SSO and MFA, including security keys supported by the identity provider. Client certificates are also supported.

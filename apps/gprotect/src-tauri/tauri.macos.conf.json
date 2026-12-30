@@ -1,0 +1,12 @@
+{
+  "bundle": {
+    "targets": ["app"],
+    "macOS": {
+      "minimumSystemVersion": "15.0",
+      "files": {
+        "Helpers/gprotect-tunnel": "../../../target/release/gprotect-tunnel",
+        "Helpers/gpauth": "../../../target/release/gpauth"
+      }
+    }
+  }
+}

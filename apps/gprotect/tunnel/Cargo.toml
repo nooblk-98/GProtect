@@ -1,0 +1,18 @@
+[package]
+name = "gprotect-tunnel"
+rust-version.workspace = true
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gprotect-ipc = { path = "../../../crates/gprotect-ipc" }
+gpapi = { path = "../../../crates/gpapi" }
+gphip = { path = "../../../crates/gphip" }
+openconnect = { path = "../../../crates/openconnect" }
+anyhow.workspace = true
+ctrlc = { version = "3", features = ["termination"] }
+log.workspace = true
+
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+gpvpnc = { path = "../../../crates/gpvpnc" }
