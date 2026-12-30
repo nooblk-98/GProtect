@@ -2,6 +2,11 @@ name: GProtect app
 
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Release this version (main branch only)
+        type: boolean
+        default: false
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -30,7 +35,7 @@ env:
   TAURI_CLI: "@tauri-apps/cli@2.12.6"
 
 jobs:
-  # A tag for files that a pull request already built is published from that build.
+  # A release of files that a pull request already built uses that build.
   find-build:
     runs-on: ubuntu-latest
     permissions:
@@ -39,12 +44,12 @@ jobs:
     outputs:
       run: ${{ steps.find.outputs.run }}
     steps:
-      - if: github.ref_type == 'tag'
+      - if: github.ref_type == 'tag' || inputs.release
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - id: find
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || inputs.release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -282,7 +287,7 @@ jobs:
 
   release:
     needs: [find-build, linux, macos, windows]
-    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.find-build.result == 'success' }}
+    if: ${{ !cancelled() && (github.ref_type == 'tag' || (inputs.release && github.ref == 'refs/heads/main')) && needs.find-build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -301,8 +306,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=${GITHUB_REF_NAME#v}
-          grep -qx "version = \"$version\"" apps/gprotect/src-tauri/Cargo.toml
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' apps/gprotect/src-tauri/Cargo.toml)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "$GITHUB_REF_NAME" = "v$version" ]
+          elif git ls-remote --exit-code --tags origin "refs/tags/v$version"; then
+            echo "::error::Version $version was released already. Set a new version first."
+            exit 1
+          fi
           awk -v heading="## $version" '$0 == heading { found = 1; next } /^## / { found = 0 } found' \
             CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md
@@ -312,4 +322,5 @@ jobs:
             ls -- *"$version"*"$ending"
           done
           sha256sum -- * > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "GProtect $version" --notes-file ../notes.md -- *
+          # Creates the tag too, unless a pushed tag started this.
+          gh release create "v$version" --target "$GITHUB_SHA" --title "GProtect $version" --notes-file ../notes.md -- *
