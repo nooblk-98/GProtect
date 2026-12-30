@@ -1,4 +1,5 @@
 import { bytes, duration } from "./format.js";
+import { Traffic } from "./traffic.js";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -23,6 +24,7 @@ const CHECK = {
 let view = { status: "disconnected", servers: [], update: { state: "unknown" } };
 let shownPrompt = "null";
 let localError = "";
+let traffic = new Traffic();
 
 const address = () => $("address").value.trim();
 const profile = () => view.servers.find((server) => server.id === view.selected);
@@ -45,13 +47,13 @@ async function call(command, args) {
 function render() {
   const { status } = view;
   const idle = status === "disconnected";
-  const online = status === "connected" || status === "reconnecting";
   document.body.dataset.status = status;
   $("status").textContent = STATUS[status];
   const server = profile();
-  // While it reconnects there is a step only when signing in again.
-  $("detail").textContent = view.step || (online ? (view.gateway?.name ?? "") : "");
-  $("detail").hidden = idle;
+  $("detail").textContent = view.step;
+  $("detail").hidden = idle || !view.step;
+  // Signing in again takes the place of the graph.
+  $("graph").toggleAttribute("hidden", Boolean(view.step));
   $("server-form").hidden = Boolean(server);
   $("facts").hidden = !view.connectedAt;
 
@@ -69,6 +71,7 @@ function render() {
   renderServer();
   renderSettings();
   renderFacts();
+  renderTraffic();
   renderPrompt();
   renderUpdate();
 }
@@ -145,9 +148,23 @@ function renderSettings() {
 function renderFacts() {
   if (!view.connectedAt) return;
   $("duration").textContent = duration(Date.now() / 1000 - view.connectedAt);
+  $("gateway-name").textContent = $("gateway-name").title = view.gateway?.name ?? "–";
   $("ip").textContent = view.tunnel.ip ?? "–";
   $("received").textContent = bytes(view.received);
   $("sent").textContent = bytes(view.sent);
+}
+
+function renderTraffic() {
+  if (!view.connectedAt || document.hidden) return;
+  const { down, up } = view.status === "connected" ? traffic.latest : { down: 0, up: 0 };
+  $("speed-down").textContent = `${bytes(Math.round(down))}/s`;
+  $("speed-up").textContent = `${bytes(Math.round(up))}/s`;
+  // Room for the thickness of the lines.
+  const line = traffic.line("down", 312, 36);
+  $("graph-down").setAttribute("d", line);
+  $("graph-up").setAttribute("d", traffic.line("up", 312, 36));
+  const start = line.slice(1, line.indexOf(" "));
+  $("graph-area").setAttribute("d", line && `${line}V40H${start}Z`);
 }
 
 function field(labelText, attributes) {
@@ -356,6 +373,8 @@ await listen("view", ({ payload }) => {
   if (view.status === "disconnected" && payload.status !== "disconnected") localError = "";
   const failed = view.status !== "disconnected" && payload.status === "disconnected";
   view = payload;
+  if (!view.connectedAt) traffic = new Traffic();
+  else if (view.status === "connected") traffic.add(Date.now(), view.received, view.sent);
   render();
   if (failed && view.error?.untrusted) {
     $("untrusted-server").textContent = profile().address;
@@ -365,3 +384,4 @@ await listen("view", ({ payload }) => {
 view = await invoke("view");
 render();
 setInterval(renderFacts, 1000);
+document.addEventListener("visibilitychange", render);

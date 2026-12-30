@@ -7,9 +7,11 @@
 - **Your password is remembered.** After you connect once, GProtect saves your password and uses it from then on. It is kept in Windows Credential Manager, the Mac keychain or your Linux keyring, separately for each profile. The password of a client certificate is saved too.
 - Web sign-in is remembered for as long as your organization allows.
 - **Forget saved sign-in** and **Remember my sign-in** in the **•••** menu, to remove what was saved or to turn saving off.
+- **A live graph** of your download and upload speed over the last minute, while you're connected.
 
 ### Changed
 
+- The window has a new background of connected hexagons, for the light and dark themes.
 - The window is smaller and better arranged, without the empty space in the middle. The server address and gateway are together above **Connect**.
 - If the server refuses a saved password, GProtect forgets it and asks you, instead of trying it again.
 

@@ -11,6 +11,9 @@
   --on-accent: #fff;
   --ok: #107c41;
   --danger: #b3261e;
+  --upload: #8a4b00;
+  --pattern-front: rgb(72 62 160 / 34%);
+  --pattern-back: rgb(38 150 160 / 24%);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -26,6 +29,9 @@
     --on-accent: #0b1f38;
     --ok: #63c98d;
     --danger: #ff9a91;
+    --upload: #ffbf69;
+    --pattern-front: rgb(160 170 255 / 30%);
+    --pattern-back: rgb(90 210 210 / 18%);
   }
 }
 
@@ -120,6 +126,28 @@ button:hover:enabled {
   clip-path: inset(50%);
 }
 
+#pattern {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  pointer-events: none;
+  /* Faint behind the text in the middle. */
+  mask-image: linear-gradient(to right, #000, rgb(0 0 0 / 15%) 40% 60%, #000);
+}
+
+#pattern .front {
+  stroke: var(--pattern-front);
+  stroke-width: 1.2;
+}
+
+#pattern .back {
+  stroke: var(--pattern-back);
+  stroke-width: 1.8;
+}
+
 main {
   display: flex;
   flex-direction: column;
@@ -176,6 +204,7 @@ footer {
   height: 34px;
   padding: 0 14px 0 24px;
   border-top: 1px solid var(--border);
+  background: var(--background);
   color: var(--muted);
   font-size: 12px;
 }
@@ -269,15 +298,27 @@ hr {
   color: var(--muted);
 }
 
-/* Makes room for a message, an update, or both. */
+/* Makes room for the graph, a message, an update, or more of these. The panel
+   grows by as much as the badge shrinks, so the button stays where it was. */
+body:has(#facts:not([hidden])) {
+  & #badge {
+    width: 84px;
+    height: 84px;
+  }
+
+  & #panel {
+    height: 132px;
+  }
+}
+
 body:has(#error:not(:empty)) #badge {
-  width: 88px;
-  height: 88px;
+  width: 84px;
+  height: 84px;
 }
 
 body:has(#update:not([hidden])) #badge {
-  width: 76px;
-  height: 76px;
+  width: 68px;
+  height: 68px;
 }
 
 body:has(#update:not([hidden])):has(#error:not(:empty)) {
@@ -508,10 +549,67 @@ input:not([type="checkbox"]) {
 }
 
 #facts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+#facts dl {
+  display: flex;
+  gap: 12px;
   margin: 0;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px 16px;
+}
+
+#facts dl div {
+  flex: 1;
+  min-width: 0;
+}
+
+#facts dl .whole {
+  flex: none;
+}
+
+#facts dt,
+#facts dd {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#graph {
+  width: 100%;
+  height: 44px;
+  padding: 2px 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+#graph path {
+  vector-effect: non-scaling-stroke;
+}
+
+#graph-area {
+  fill: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+#graph-down {
+  stroke: var(--accent);
+}
+
+#graph-up {
+  stroke: var(--upload);
+}
+
+.down dd {
+  color: var(--accent);
+}
+
+.up dd {
+  color: var(--upload);
 }
 
 dt {
@@ -522,7 +620,6 @@ dt {
 dd {
   margin: 0;
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
   user-select: text;
 }
 

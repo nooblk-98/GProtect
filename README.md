@@ -22,7 +22,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/gprotect-showcase-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/images/gprotect-showcase-light.png">
-    <img alt="Two GProtect windows: ready to connect with the Work profile, and connected with the time, VPN address and data used" src="docs/images/gprotect-showcase-light.png" width="640">
+    <img alt="Two GProtect windows: ready to connect with the Work profile, and connected with the time, VPN address and a graph of the download and upload speed" src="docs/images/gprotect-showcase-light.png" width="640">
   </picture>
 </p>
 
@@ -34,6 +34,7 @@ Type your VPN address, sign in, and you’re connected. GProtect works with comp
 - **Can sign in with your own browser,** so your security keys, passkeys and saved passwords work, if your organization allows it.
 - **Reconnects by itself** after sleep or a network change.
 - **Starts with your computer** if you like, and can connect right away.
+- **Shows your download and upload speed** in a small live graph while you’re connected.
 - **Picks the best gateway for you,** or lets you choose one.
 - **Keeps several VPN profiles,** each with its own name and settings, so you can choose one and connect.
 - **Remembers your password** after the first connection, in your computer’s own password store. You can turn this off.
