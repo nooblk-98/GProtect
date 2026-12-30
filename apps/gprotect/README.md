@@ -83,5 +83,7 @@ for `/mock/drop` or `/mock/end-sessions` to try reconnecting.
 
 1. Set the version in `src-tauri/Cargo.toml` and in the main README's download links.
 2. Add a section for it to [CHANGELOG.md](../../CHANGELOG.md). It becomes the release notes.
-3. Push a matching tag, such as `v1.1.1`. The **GProtect app** workflow builds
-   the installers and publishes them.
+3. Merge to `main`. On GitHub, open **Actions > GProtect app > Run workflow**,
+   tick **Release this version** and run it. It builds the installers, or reuses the
+   ones from the pull request, creates the tag and publishes the release.
+   Pushing a matching tag, such as `v1.1.2`, does the same.
