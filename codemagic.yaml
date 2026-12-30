@@ -1,0 +1,40 @@
+# Builds the Mac app on Codemagic.
+# The "macos" job in .github/workflows/gprotect.yaml starts it and collects the app.
+# It can also be started by hand.
+workflows:
+  gprotect-macos:
+    name: GProtect for macOS
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment:
+      # This Xcode comes with macOS 15, the oldest version the app supports.
+      xcode: 16.4
+      node: 22
+      vars:
+        MACOSX_DEPLOYMENT_TARGET: "15.0"
+    scripts:
+      - name: Get OpenConnect
+        script: git submodule update --init --recursive
+      - name: Install build dependencies
+        script: |
+          set -e
+          # The update also migrates unrelated tools on this machine, and fails
+          # when one of those cannot be moved. The package list is current by then.
+          brew update --quiet || echo "Homebrew's update reported a problem; continuing"
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+          brew install autoconf automake libtool gettext pkgconf gnutls lz4 dylibbundler
+          pkg-config --exists --print-errors gnutls liblz4 libxml-2.0
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "PATH=$(brew --prefix libtool)/libexec/gnubin:$HOME/.cargo/bin:$PATH" >> "$CM_ENV"
+      - name: Test
+        script: cargo test --locked --release -p gprotect -p gprotect-tunnel -p gprotect-ipc
+      - name: Build the app
+        script: |
+          set -e
+          cargo build --locked --release -p gprotect-tunnel -p gpauth
+          cd apps/gprotect/src-tauri
+          npx --yes @tauri-apps/cli@2.12.6 build --bundles app
+      - name: Bundle libraries and create the disk image
+        script: bash apps/gprotect/packaging/macos/package.sh artifacts
+    artifacts:
+      - artifacts/*.dmg

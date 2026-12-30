@@ -1,0 +1,298 @@
+name: GProtect app
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/gprotect.yaml
+      - apps/gprotect/**
+      - apps/gpauth/**
+      - crates/**
+      - packaging/files/usr/libexec/gpclient/vpnc-script
+      - scripts/build-openconnect-windows.*
+      - scripts/macos-openconnect-library.sh
+      - codemagic.yaml
+      - Cargo.toml
+      - Cargo.lock
+  push:
+    tags:
+      - v*.*.*
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gprotect-app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TAURI_CLI: "@tauri-apps/cli@2.12.6"
+
+jobs:
+  # A tag for files that a pull request already built is published from that build.
+  find-build:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - if: github.ref_type == 'tag'
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - id: find
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/gprotect.yaml/runs?status=completed&per_page=30" \
+            --jq '.workflow_runs[] | select(.head_repository.full_name == .repository.full_name) | "\(.id) \(.head_sha)"' |
+          while read -r run commit; do
+            git cat-file -e "$commit^{commit}" 2>/dev/null || git fetch --quiet origin "$commit" || continue
+            [ "$(git rev-parse "$commit^{tree}")" = "$(git rev-parse 'HEAD^{tree}')" ] || continue
+            # A system's installers are only there if its tests and build passed.
+            built=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '[.artifacts[] | select(.expired | not) | .name] | unique | length')
+            if [ "$built" -eq 4 ]; then
+              echo "Using the installers from run $run"
+              echo "run=$run" >> "$GITHUB_OUTPUT"
+              break
+            fi
+          done
+
+  linux:
+    needs: find-build
+    if: needs.find-build.outputs.run == ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x64
+          - runner: ubuntu-22.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      # Distributions ship libxml2 under different library names.
+      LIBXML2_STATIC: "1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - uses: Swatinem/rust-cache@v2
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake libtool gettext pkg-config rpm \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libsecret-1-dev \
+            libgnutls28-dev nettle-dev libgmp-dev libp11-kit-dev libxml2-dev liblz4-dev zlib1g-dev
+      - name: Test
+        run: |
+          node --test apps/gprotect/tests/*.test.mjs
+          cargo test --locked --release -p gprotect -p gprotect-tunnel -p gprotect-ipc
+      - name: Build packages
+        run: |
+          cargo build --locked --release -p gprotect-tunnel -p gpauth
+          cd apps/gprotect/src-tauri
+          npx --yes "$TAURI_CLI" build --bundles deb,rpm
+      - name: Collect packages
+        run: |
+          mkdir artifacts
+          cp target/release/bundle/deb/*.deb target/release/bundle/rpm/*.rpm artifacts/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gprotect-linux-${{ matrix.arch }}
+          path: artifacts/*
+          if-no-files-found: error
+
+  # Codemagic builds the Mac app, because GitHub is often short of Mac machines.
+  # Its free minutes are limited, so an earlier app made from the same files is reused.
+  macos:
+    needs: find-build
+    if: >-
+      needs.find-build.outputs.run == '' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+    env:
+      COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - name: Look for an app made from the same files
+        id: earlier
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Everything the Mac app is made from, submodules included.
+          sources() {
+            git ls-tree -r "$1" -- Cargo.toml Cargo.lock rust-toolchain.toml .cargo .gitmodules apps crates packaging scripts LICENSE |
+              grep -vE '\.md$|/tests/|/packaging/(linux|windows)/|/codemagic\.sh$|build-openconnect-windows'
+            git show "$1:codemagic.yaml" | grep -vE '^ *(#|$)'
+          }
+          wanted=$(sources HEAD)
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=gprotect-macos-arm64&per_page=20" \
+            --jq '.artifacts[] | select(.expired | not) | .workflow_run | select(.head_repository_id == .repository_id) | "\(.id) \(.head_sha)"' |
+          while read -r run commit; do
+            git fetch --quiet --depth 1 origin "$commit" || continue
+            if [ "$(sources "$commit")" = "$wanted" ]; then
+              echo "Using the app from run $run"
+              echo "run=$run" >> "$GITHUB_OUTPUT"
+              break
+            fi
+          done
+          grep -q . "$GITHUB_OUTPUT" && exit
+          # Codemagic also reports its builds as checks on the commits.
+          gh api "repos/$GITHUB_REPOSITORY/commits?sha=$COMMIT&per_page=10" --jq '.[].sha' |
+          while read -r commit; do
+            git fetch --quiet --depth 1 origin "$commit" || continue
+            [ "$(sources "$commit")" = "$wanted" ] || continue
+            build=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/check-runs" \
+              --jq '[.check_runs[] | select(.app.slug == "codemagic-ci-cd" and .conclusion == "success") | .details_url | split("/") | last][0] // empty')
+            if [ -n "$build" ]; then
+              echo "Using Codemagic build $build of $commit"
+              printf 'build=%s\ncommit=%s\n' "$build" "$commit" >> "$GITHUB_OUTPUT"
+              break
+            fi
+          done
+      - uses: actions/download-artifact@v8
+        if: steps.earlier.outputs.run != ''
+        with:
+          name: gprotect-macos-arm64
+          path: artifacts
+          run-id: ${{ steps.earlier.outputs.run }}
+          github-token: ${{ github.token }}
+      - name: Build on Codemagic
+        if: steps.earlier.outputs.run == ''
+        env:
+          CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+          CODEMAGIC_APP_ID: 6b34bb1b77c855d07d2991a3
+          CODEMAGIC_BUILD: ${{ steps.earlier.outputs.build }}
+          BUILD_COMMIT: ${{ steps.earlier.outputs.commit || env.COMMIT }}
+          KIND: ${{ github.ref_type == 'tag' && 'tag' || 'branch' }}
+          NAME: ${{ github.head_ref || github.ref_name }}
+        run: |
+          if [ -z "$CODEMAGIC_API_TOKEN" ]; then
+            echo "::error::Add the repository secret CODEMAGIC_API_TOKEN, then run this job again."
+            exit 1
+          fi
+          exec bash apps/gprotect/packaging/macos/codemagic.sh "$KIND" "$NAME" "$BUILD_COMMIT" artifacts
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gprotect-macos-arm64
+          path: artifacts/*
+          if-no-files-found: error
+          overwrite: true
+
+  windows:
+    needs: find-build
+    if: needs.find-build.outputs.run == ''
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - uses: Swatinem/rust-cache@v2
+      # A new month gets current versions of the libraries OpenConnect needs.
+      - id: month
+        shell: bash
+        run: echo "month=$(date +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v5
+        id: openconnect
+        with:
+          path: ${{ runner.temp }}/openconnect
+          key: openconnect-${{ runner.os }}-${{ runner.arch }}-${{ steps.month.outputs.month }}-${{ hashFiles('scripts/build-openconnect-windows.*', 'crates/openconnect/deps/openconnect/*.*') }}
+      - uses: msys2/setup-msys2@v2
+        id: msys2
+        if: steps.openconnect.outputs.cache-hit != 'true'
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            base-devel autoconf automake libtool gettext git
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-gnutls
+            mingw-w64-ucrt-x86_64-libxml2 mingw-w64-ucrt-x86_64-lz4
+      - name: Build OpenConnect
+        if: steps.openconnect.outputs.cache-hit != 'true'
+        shell: pwsh
+        env:
+          MSYS_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          ./scripts/build-openconnect-windows.ps1 -MsysRoot $env:MSYS_ROOT -MsysSubsystem ucrt64 -Prefix "$env:RUNNER_TEMP\openconnect" -TunnelType GProtect
+      - name: Use OpenConnect
+        shell: pwsh
+        run: |
+          $prefix = Join-Path $env:RUNNER_TEMP 'openconnect'
+          "OPENCONNECT_WINDOWS_PREFIX=$prefix" >> $env:GITHUB_ENV
+          "$prefix\bin" >> $env:GITHUB_PATH
+      - name: Build helpers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo build --locked --release -p gprotect-tunnel -p gpauth
+          if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
+          ./apps/gprotect/packaging/windows/collect.ps1 -OpenConnect $env:OPENCONNECT_WINDOWS_PREFIX
+      - name: Test
+        shell: pwsh
+        run: cargo test --locked --release -p gprotect -p gprotect-tunnel -p gprotect-ipc
+      - name: Build the installer
+        shell: bash
+        run: |
+          cd apps/gprotect/src-tauri
+          npx --yes "$TAURI_CLI" build --bundles nsis
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gprotect-windows-x64
+          path: target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+
+  release:
+    needs: [find-build, linux, macos, windows]
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.find-build.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+          run-id: ${{ needs.find-build.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          grep -qx "version = \"$version\"" apps/gprotect/src-tauri/Cargo.toml
+          awk -v heading="## $version" '$0 == heading { found = 1; next } /^## / { found = 0 } found' \
+            CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md
+          cd artifacts
+          # Installed copies look for these names when they update.
+          for ending in _x64-setup.exe _arm64.dmg _amd64.deb _arm64.deb .x86_64.rpm .aarch64.rpm; do
+            ls -- *"$version"*"$ending"
+          done
+          sha256sum -- * > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "GProtect $version" --notes-file ../notes.md -- *

@@ -1,0 +1,49 @@
+{
+  "bundle": {
+    "targets": [
+      "deb",
+      "rpm"
+    ],
+    "linux": {
+      "deb": {
+        "depends": [
+          "iproute2",
+          "pkexec | policykit-1",
+          "libgnutls30",
+          "libhogweed6",
+          "libnettle8",
+          "libgmp10",
+          "libp11-kit0",
+          "liblz4-1",
+          "zlib1g",
+          "libayatana-appindicator3-1"
+        ],
+        "files": {
+          "/usr/lib/gprotect/gprotect-tunnel": "../../../target/release/gprotect-tunnel",
+          "/usr/lib/gprotect/gpauth": "../../../target/release/gpauth",
+          "/usr/lib/gprotect/vpnc-script": "../../../packaging/files/usr/libexec/gpclient/vpnc-script",
+          "/usr/share/polkit-1/actions/io.github.nooblk98.gprotect.policy": "../packaging/linux/io.github.nooblk98.gprotect.policy"
+        }
+      },
+      "rpm": {
+        "depends": [
+          "iproute",
+          "polkit",
+          "gnutls",
+          "nettle",
+          "gmp",
+          "p11-kit",
+          "lz4-libs",
+          "zlib",
+          "libayatana-appindicator-gtk3"
+        ],
+        "files": {
+          "/usr/lib/gprotect/gprotect-tunnel": "../../../target/release/gprotect-tunnel",
+          "/usr/lib/gprotect/gpauth": "../../../target/release/gpauth",
+          "/usr/lib/gprotect/vpnc-script": "../../../packaging/files/usr/libexec/gpclient/vpnc-script",
+          "/usr/share/polkit-1/actions/io.github.nooblk98.gprotect.policy": "../packaging/linux/io.github.nooblk98.gprotect.policy"
+        }
+      }
+    }
+  }
+}

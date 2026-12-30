@@ -1,296 +1,161 @@
-# GlobalProtect-openconnect
+<p align="center">
+  <img alt="" src="apps/gprotect/src-tauri/icons/128x128@2x.png" width="96">
+</p>
 
-**GP Connect** is a GlobalProtect VPN client built on OpenConnect. The desktop app runs on Windows, macOS, Linux, FreeBSD, and OpenBSD. The command-line client is `gpclient`.
+<h1 align="center">GProtect</h1>
 
 <p align="center">
-  <a href="#features">Features</a> ·
-  <a href="#installation">Installation</a> ·
-  <a href="#usage">Usage</a> ·
+  A simple, free GlobalProtect VPN app for Windows, macOS and Linux.
+</p>
+
+<p align="center">
+  <a href="#download">Download</a> ·
+  <a href="#connect">Connect</a> ·
+  <a href="#updates">Updates</a> ·
+  <a href="#options">Options</a> ·
   <a href="#troubleshooting">Troubleshooting</a> ·
-  <a href="#building-from-source">Building from source</a>
+  <a href="CHANGELOG.md">What’s new</a>
 </p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/gp-connect-showcase-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/gp-connect-showcase-light.png">
-    <img alt="GP Connect Desktop" src="docs/images/gp-connect-showcase-light.png" width="640">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/gprotect-showcase-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/gprotect-showcase-light.png">
+    <img alt="Two GProtect windows: ready to connect to vpn.example.com, and connected with the time, VPN address and data used" src="docs/images/gprotect-showcase-light.png" width="640">
   </picture>
 </p>
 
-GP Connect is an independent project. It is not affiliated with or endorsed by Palo Alto Networks, Inc.
+Type your VPN address, sign in, and you’re connected. GProtect works with company and school VPNs that use Palo Alto Networks GlobalProtect.
 
 ## Features
 
-- Browser-based SSO and MFA, including security keys supported by the identity provider. Client certificates are also supported.
-- System VPN tunnel or local SOCKS5 and HTTP proxies for individual applications.
-- Multiple saved portals and direct gateway connections.
-- Built-in host information profile (HIP) reporting and support for custom HIP scripts.
-- System tray controls and automatic connection on launch.
-- Native Shell, a lightweight desktop interface for supported Linux systems.
+- **Works with your usual sign-in:** a password, a verification code, or your organization’s web sign-in page.
+- **Picks the best gateway for you,** or lets you choose one.
+- **Remembers your servers and username.** It never saves your password.
+- **Stays out of the way** in the system tray or menu bar while you’re connected.
+- **Restores your network settings** when you disconnect.
+- **Updates itself.** When a new version is out, press **Update** and the app does the rest.
+- **Follows your system’s light or dark theme.**
 
-## Installation
+## Download
 
-| Platform | Installation instructions |
+| Your computer | Download |
 | --- | --- |
-| Windows and macOS | [Windows](#windows) · [macOS](#macos) |
-| Linux | [Alpine](#alpine-linux) · [Arch / Manjaro](#arch-linux--manjaro) · [Debian / Ubuntu](#debian--ubuntu) · [Fedora / RHEL](#fedora--rhel) · [Gentoo](#gentoo) · [NixOS](#nixos) · [openSUSE](#opensuse) · [Other distributions](#other-distributions) |
-| BSD | [FreeBSD](#freebsd) · [OpenBSD](#openbsd) |
-| Container | [Docker](#docker) |
+| Windows 10 or 11 (64-bit) | [Installer (.exe)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect_1.1.1_x64-setup.exe) |
+| Mac with Apple silicon, macOS 15 or later | [Disk image (.dmg)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect_1.1.1_arm64.dmg) |
+| Ubuntu 22.04 or later, Debian 12 or later | [Intel/AMD (.deb)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect_1.1.1_amd64.deb) · [ARM (.deb)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect_1.1.1_arm64.deb) |
+| Fedora | [Intel/AMD (.rpm)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect-1.1.1-1.x86_64.rpm) · [ARM (.rpm)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect-1.1.1-1.aarch64.rpm) |
+
+### Supported processors
+
+| System | Intel/AMD (x64) | ARM (arm64) |
+| --- | --- | --- |
+| Windows | ✅ | Planned for the next release |
+| macOS | Not available | ✅ Apple silicon (M1 or later) |
+| Linux | ✅ | ✅ |
+
+Not sure which you have? On Windows, look at **Settings > System > About > System type**. On a Mac, choose **Apple menu > About This Mac**. On Linux, run `uname -m`: `x86_64` is Intel/AMD and `aarch64` is ARM.
+
+Every version is on the [releases page](https://github.com/nooblk-98/GProtect/releases).
 
 ### Windows
 
-Download the Windows installer for [x64](https://github.com/yuezk/GlobalProtect-openconnect/releases/download/v3.8.0/GPConnect_3.8.0_windows-x64-setup.exe) or [ARM64](https://github.com/yuezk/GlobalProtect-openconnect/releases/download/v3.8.0/GPConnect_3.8.0_windows-arm64-setup.exe). Run it and approve the administrator prompt.
+Open the installer. The app isn’t code-signed yet, so Windows may show a blue warning. Choose **More info**, then **Run anyway**.
 
-### macOS
+### Mac
 
-Requires Apple silicon and macOS 13+.
+1. Open the disk image and drag GProtect into **Applications**.
+2. Open GProtect. macOS blocks it the first time because the app isn’t notarized by Apple yet.
+3. Go to **System Settings > Privacy & Security**, scroll down, and choose **Open Anyway**.
 
-#### Homebrew
+### Linux
 
-```bash
-brew install --cask gp-connect
-```
-
-#### DMG installer
-
-Open the [Apple silicon DMG](https://github.com/yuezk/GlobalProtect-openconnect/releases/download/v3.8.0/GPConnect_3.8.0_arm64.dmg) and drag GP Connect into Applications.
-
-### Alpine Linux
-
-Download the APK for [x86_64](https://github.com/yuezk/GlobalProtect-openconnect/releases/download/v3.8.0/globalprotect-openconnect-3.8.0-r1-x86_64.apk) or [ARM64](https://github.com/yuezk/GlobalProtect-openconnect/releases/download/v3.8.0/globalprotect-openconnect-3.8.0-r1-aarch64.apk).
-
-```bash
-sudo apk add --allow-untrusted globalprotect-openconnect-*.apk
-```
-
-Enable the Alpine `community` repository for WebKitGTK.
-
-### Arch Linux / Manjaro
-
-Install the stable package from the Extra repository.
-
-```bash
-sudo pacman -S globalprotect-openconnect
-```
-
-For the development version from the main branch, use the AUR package.
-
-```bash
-yay -S globalprotect-openconnect-git
-```
-
-To open GP Connect windows, including Settings, centered at their default sizes in i3, add the following line to your i3 config (usually `~/.config/i3/config`) and run `i3-msg reload`. The rule covers both Native Shell and Tauri.
-
-```i3
-include /usr/share/gpclient/i3.conf
-```
-
-### Debian / Ubuntu
-
-#### Ubuntu PPA
-
-```bash
-sudo add-apt-repository ppa:yuezk/globalprotect-openconnect
-sudo apt-get update
-sudo apt-get install globalprotect-openconnect
-```
-
-#### Debian or Ubuntu release package
-
-Download the DEB for [amd64](https://github.com/yuezk/GlobalProtect-openconnect/releases/download/v3.8.0/globalprotect-openconnect_3.8.0-1_amd64.deb) or [arm64](https://github.com/yuezk/GlobalProtect-openconnect/releases/download/v3.8.0/globalprotect-openconnect_3.8.0-1_arm64.deb).
-
-```bash
-sudo apt install ./globalprotect-openconnect_*.deb
-```
-
-### Fedora / RHEL
-
-Enable the COPR repository:
-
-```bash
-sudo dnf copr enable yuezk/globalprotect-openconnect
-sudo dnf install globalprotect-openconnect
-```
-
-### Gentoo
-
-Add the overlay:
-
-```bash
-sudo emerge --ask app-eselect/eselect-repository dev-vcs/git
-sudo eselect repository add yuezk git https://github.com/yuezk/gentoo-overlay.git
-sudo emerge --sync yuezk
-```
-
-On glibc systems, install the prebuilt package:
-
-```bash
-sudo emerge --ask net-vpn/globalprotect-openconnect-bin::yuezk
-```
-
-The source package is `net-vpn/globalprotect-openconnect::yuezk`. For a headless installation, see the [CLI-only overlay instructions](https://github.com/yuezk/gentoo-overlay#cli-only).
-
-If Portage requests keyword or USE flag changes, review and apply them, then rerun the install command.
-
-### NixOS
-
-Add the flake to your `flake.nix`:
-
-```nix
-{
-  inputs.globalprotect-openconnect.url = "github:yuezk/GlobalProtect-openconnect";
-
-  outputs = { self, nixpkgs, globalprotect-openconnect, ... }: {
-    nixosConfigurations.<hostname> = nixpkgs.lib.nixosSystem {
-      modules = [
-        globalprotect-openconnect.nixosModules.default
-        {
-          programs.globalprotect-openconnect.enable = true;
-        }
-      ];
-    };
-  }
-}
-```
-
-Apply changes:
-
-```bash
-sudo nixos-rebuild switch
-```
-
-### openSUSE
-
-Packages are available on the [openSUSE Build Service](https://build.opensuse.org/package/show/home:yuezk/globalprotect-openconnect). Follow the [OBS instructions](https://software.opensuse.org/download.html?project=home%3Ayuezk&package=globalprotect-openconnect) for your distribution.
-
-### Other Distributions
-
-Download the archive for [x86_64](https://github.com/yuezk/GlobalProtect-openconnect/releases/download/v3.8.0/globalprotect-openconnect_3.8.0_x86_64.bin.tar.xz) or [ARM64](https://github.com/yuezk/GlobalProtect-openconnect/releases/download/v3.8.0/globalprotect-openconnect_3.8.0_aarch64.bin.tar.xz).
-
-```bash
-tar -xJf globalprotect-openconnect_*.bin.tar.xz
-cd globalprotect-openconnect_3.8.0
-sudo make install
-```
-
-### FreeBSD
-
-Download the [FreeBSD package for amd64](https://github.com/yuezk/GlobalProtect-openconnect/releases/download/v3.8.0/globalprotect-openconnect-3.8.0-freebsd-amd64.pkg).
-
-```bash
-sudo pkg install ./globalprotect-openconnect-*-freebsd-*.pkg
-```
-
-### OpenBSD
-
-Download the [OpenBSD package for amd64](https://github.com/yuezk/GlobalProtect-openconnect/releases/download/v3.8.0/globalprotect-openconnect-3.8.0-openbsd-amd64.tgz).
-
-```bash
-doas pkg_add -D unsigned ./globalprotect-openconnect-*-openbsd-*.tgz
-```
-
-### Docker
-
-Run the CLI in the project’s Alpine container. Replace `vpn.example.com` with your portal address.
-
-```bash
-docker run --rm -it --cap-add=NET_ADMIN --device=/dev/net/tun \
-  yuezk/globalprotect-openconnect:latest \
-  connect vpn.example.com --browser manual
-```
-
-On Linux, add `--network host` to apply VPN routes to the host network.
-
-## Usage
-
-### Desktop
-
-Open **GP Connect**, enter your GlobalProtect portal address, and sign in. On Linux and BSD, you can also launch the app with `gpclient launch-gui`.
-
-### Command line
-
-On Linux, BSD, or macOS with Homebrew, replace `vpn.example.com` with your portal address. Use `doas` instead of `sudo` on OpenBSD.
+Run the line for your system in the folder you downloaded to:
 
 ```sh
-sudo gpclient connect vpn.example.com
+sudo apt install ./GProtect_1.1.1_*.deb   # Ubuntu, Debian
+sudo dnf install ./GProtect-1.1.1-*.rpm   # Fedora
 ```
 
-| Command | Action |
-| --- | --- |
-| `sudo gpclient disconnect` | Disconnect |
-| `sudo gpclient connect vpn.example.com --browser` | Sign in with a browser |
-| `sudo gpclient connect gateway.example.com --as-gateway` | Connect directly to a gateway |
-| `sudo gpclient connect vpn.example.com --hip` | Connect with HIP reporting enabled |
+## Connect
 
-See `gpclient connect --help` for all connection options.
+1. Open GProtect and type the VPN address your organization gave you, such as `vpn.example.com`. Leave **Portal** selected unless you were told to use a gateway.
+2. Choose **Connect** and sign in.
+3. Your computer asks for administrator permission, because a VPN changes network settings. Approve it.
 
-### Connecting over SSH
+The shield turns green when you’re connected. You can close the window and the VPN stays on. Open it again from the tray or menu bar icon, and choose **Disconnect** when you’re done.
 
-For portals that allow external-browser sign-in, run this command on the remote host:
+## Updates
 
-```sh
-sudo gpclient connect vpn.example.com --browser manual
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/gprotect-update-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/gprotect-update-light.png">
+    <img alt="GProtect showing that a new version is available, with an Update button" src="docs/images/gprotect-update-light.png" width="330">
+  </picture>
+</p>
 
-Open the printed URL in a browser that can reach the remote host. After signing in, paste the callback URL into the SSH terminal.
+GProtect looks for a new version on GitHub when it starts and every few hours. When there is one, press **Update**. The app downloads it, checks it, installs it and opens again. Approve the administrator prompt if your computer shows one. If the VPN is on, it disconnects first, so connect again afterwards.
+
+Your version is at the bottom of the window, with a button to check for updates yourself.
+
+## Options
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/gprotect-details-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/gprotect-details-light.png">
+    <img alt="The GProtect sign-in form, and the menu with options for the current server" src="docs/images/gprotect-details-light.png" width="640">
+  </picture>
+</p>
+
+- **Gateway:** after your first sign-in, choose one under the status, or leave **Best gateway**.
+- **Saved servers:** use the arrow in the address box to switch between them.
+- **Send host report (HIP):** in the **•••** menu. Some organizations need this report about your computer before they allow access.
+- **Accept any certificate:** in the **•••** menu. Turns off certificate checks for that server, so leave it off unless your VPN administrator says otherwise.
 
 ## Troubleshooting
 
-- **Blank Linux window.** Quit GP Connect and run `gpclient launch-gui --interface tauri`. To switch back, quit and rerun with `--interface nsh`.
-- **Reporting a problem.** Run `gpclient diagnostics` and include the relevant output in your issue. See the [diagnostics guide](docs/diagnostics.md) for details.
+**“Can’t verify this server”**
+Check the address first. Use the server’s name instead of an IP address if you have one. Choose **Connect anyway** only if your VPN administrator says to expect this message.
 
-## Building from Source
+**The server doesn’t accept my sign-in**
+Check your username and password, and try again. If your organization uses codes, wait for a new one.
 
-### Prerequisites (Linux)
+**I’m connected but can’t reach some sites or apps**
+Turn on **Send host report (HIP)** in the **•••** menu and reconnect. If that doesn’t help, ask your VPN administrator whether your account has access.
 
-- [Rust](https://www.rust-lang.org/tools/install) 1.91 or later
-- Build tools: `make`, `pkg-config`, `autoconf`, `automake`, `libtool`, `gettext`
-- Libraries: `gmp`, `gnutls`, `nettle`, `libxml2`, `zlib`, `lz4`, `p11-kit`, `libsecret`, and `webkit2gtk-4.1` for the embedded sign-in window and download helper. Native Shell also requires GTK 4.14 or later.
-- Polkit (`pkexec`) for privileged tunnel setup
+**An update doesn’t install**
+Try again, and approve the administrator prompt. On a Mac, GProtect must be in the **Applications** folder. You can also install the new version yourself from the [releases page](https://github.com/nooblk-98/GProtect/releases).
 
-For BSD build requirements, see [Building from Source on FreeBSD and OpenBSD](docs/bsd-source-build.md).
+**It still doesn’t work**
+Choose **Open log** in the **•••** menu. The log shows what happened during the last connection and is useful to your VPN administrator. Look through it before you share it, because it can include server addresses and your username.
 
-### Build Steps
+## Not available yet
 
-```bash
-git clone --recursive https://github.com/yuezk/GlobalProtect-openconnect.git
-cd GlobalProtect-openconnect
-make build
-sudo make install
-```
+- Sign-in with a client certificate, or with a security key that needs your own browser
+- Windows on ARM (planned for the next release) and Intel Macs
 
-**Build Options:**
-
-- `INCLUDE_GUI=1` – Download and install the matching desktop application bundle.
-- `BUILD_WEBVIEW_AUTH=0` – Disable embedded browser authentication in both `gpclient` and `gpauth`. External-browser and manual sign-in remain available.
-- `BUILD_GUI_HELPER=0` – Skip building the helper UI.
-
-## NetworkManager Integration
-
-- [WMP/GlobalProtect-SAML-NetworkManager](https://github.com/WMP/GlobalProtect-SAML-NetworkManager) – NetworkManager VPN plugin with SAML/SSO support for GNOME and KDE Plasma
-- [jdpipe/networkmanager-gpclient](https://github.com/jdpipe/networkmanager-gpclient) – NetworkManager VPN plugin that uses `gpclient`
-
-## Licensing
-
-- **CLI (`gpclient`)**: Free and open source (GPL-3.0).
-- **GUI (GP Connect)**: Commercial desktop application with a free trial.
-
-### Open Source Components
+## Open Source Components
 
 | Component | Type | License |
 |-----------|------|---------|
-| [gpapi](./crates/gpapi) | Crate | [MIT](./crates/gpapi/LICENSE) |
-| [openconnect](./crates/openconnect) | Rust wrapper crate | [MIT](./crates/openconnect/LICENSE) |
-| [upstream OpenConnect](./crates/openconnect/deps/openconnect) | C library | [LGPL-2.1](./crates/openconnect/deps/openconnect/COPYING.LGPL) |
-| [common](./crates/common) | Crate | [MIT](./crates/common/LICENSE) |
-| [browser-launcher](./crates/browser-launcher) | Crate | [MIT](./crates/browser-launcher/LICENSE) |
-| [auth](./crates/auth) | Crate | [GPL-3.0](./crates/auth/LICENSE) |
-| [gpservice](./apps/gpservice) | Application | [GPL-3.0](./apps/gpservice/LICENSE) |
-| [gpclient](./apps/gpclient) | Application | [GPL-3.0](./apps/gpclient/LICENSE) |
-| [gpauth](./apps/gpauth) | Application | [GPL-3.0](./apps/gpauth/LICENSE) |
-| [gpgui-helper](./apps/gpgui-helper) | Application | [GPL-3.0](./apps/gpgui-helper/LICENSE) |
+| [GProtect](apps/gprotect) | Application | [GPL-3.0](LICENSE) |
+| [gpapi](crates/gpapi) | Crate | [MIT](crates/gpapi/LICENSE) |
+| [openconnect](crates/openconnect) | Rust wrapper crate | [MIT](crates/openconnect/LICENSE) |
+| [upstream OpenConnect](crates/openconnect/deps/openconnect) | C library | [LGPL-2.1](crates/openconnect/deps/openconnect/COPYING.LGPL) |
+| [common](crates/common) | Crate | [MIT](crates/common/LICENSE) |
+| [browser-launcher](crates/browser-launcher) | Crate | [MIT](crates/browser-launcher/LICENSE) |
+| [auth](crates/auth) | Crate | [GPL-3.0](crates/auth/LICENSE) |
+| [gpservice](apps/gpservice) | Application | [GPL-3.0](apps/gpservice/LICENSE) |
+| [gpclient](apps/gpclient) | Application | [GPL-3.0](apps/gpclient/LICENSE) |
+| [gpauth](apps/gpauth) | Application | [GPL-3.0](apps/gpauth/LICENSE) |
+| [gpgui-helper](apps/gpgui-helper) | Application | [GPL-3.0](apps/gpgui-helper/LICENSE) |
 
-## Acknowledgments
+## About
 
-Inspired by [gp-saml-gui](https://github.com/dlenski/gp-saml-gui).
+GProtect is free and open source under the [GPL-3.0 license](LICENSE). It is an independent project and is not affiliated with or endorsed by Palo Alto Networks, Inc.
+
+It is built on [GlobalProtect-openconnect](https://github.com/yuezk/GlobalProtect-openconnect) and [OpenConnect](https://www.infradead.org/openconnect/). GProtect is not GP Connect, the commercial app from the GlobalProtect-openconnect project. For that app or the `gpclient` command line, go to [that project](https://github.com/yuezk/GlobalProtect-openconnect).
+
+Want to build or change GProtect? See the [developer guide](apps/gprotect/README.md).
