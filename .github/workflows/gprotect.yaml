@@ -27,7 +27,38 @@ env:
   TAURI_CLI: "@tauri-apps/cli@2.12.6"
 
 jobs:
+  # A tag for files that a pull request already built is published from that build.
+  find-build:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - if: github.ref_type == 'tag'
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - id: find
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/gprotect.yaml/runs?status=success&per_page=30" \
+            --jq '.workflow_runs[] | select(.head_repository.full_name == .repository.full_name) | "\(.id) \(.head_sha)"' |
+          while read -r run commit; do
+            git cat-file -e "$commit^{commit}" 2>/dev/null || git fetch --quiet origin "$commit" || continue
+            if [ "$(git rev-parse "$commit^{tree}")" = "$(git rev-parse 'HEAD^{tree}')" ]; then
+              echo "Using the installers from run $run"
+              echo "run=$run" >> "$GITHUB_OUTPUT"
+              break
+            fi
+          done
+
   linux:
+    needs: find-build
+    if: needs.find-build.outputs.run == ''
     strategy:
       fail-fast: false
       matrix:
@@ -49,6 +80,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+      - uses: Swatinem/rust-cache@v2
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -58,7 +90,7 @@ jobs:
       - name: Test
         run: |
           node --test apps/gprotect/tests/*.test.mjs
-          cargo test --locked -p gprotect -p gprotect-tunnel -p gprotect-ipc
+          cargo test --locked --release -p gprotect -p gprotect-tunnel -p gprotect-ipc
       - name: Build packages
         run: |
           cargo build --locked --release -p gprotect-tunnel -p gpauth
@@ -75,6 +107,8 @@ jobs:
           if-no-files-found: error
 
   macos:
+    needs: find-build
+    if: needs.find-build.outputs.run == ''
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -85,12 +119,13 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+      - uses: Swatinem/rust-cache@v2
       - name: Install build dependencies
         run: |
           brew install autoconf automake libtool gettext pkgconf gnutls lz4 dylibbundler
           echo "$(brew --prefix libtool)/libexec/gnubin" >> "$GITHUB_PATH"
       - name: Test
-        run: cargo test --locked -p gprotect -p gprotect-tunnel -p gprotect-ipc
+        run: cargo test --locked --release -p gprotect -p gprotect-tunnel -p gprotect-ipc
       - name: Build the app
         run: |
           cargo build --locked --release -p gprotect-tunnel -p gpauth
@@ -105,6 +140,8 @@ jobs:
           if-no-files-found: error
 
   windows:
+    needs: find-build
+    if: needs.find-build.outputs.run == ''
     runs-on: windows-2022
     timeout-minutes: 120
     steps:
@@ -115,8 +152,19 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+      - uses: Swatinem/rust-cache@v2
+      # A new month gets current versions of the libraries OpenConnect needs.
+      - id: month
+        shell: bash
+        run: echo "month=$(date +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v5
+        id: openconnect
+        with:
+          path: ${{ runner.temp }}/openconnect
+          key: openconnect-${{ runner.os }}-${{ runner.arch }}-${{ steps.month.outputs.month }}-${{ hashFiles('scripts/build-openconnect-windows.*', 'crates/openconnect/deps/openconnect/*.*') }}
       - uses: msys2/setup-msys2@v2
         id: msys2
+        if: steps.openconnect.outputs.cache-hit != 'true'
         with:
           msystem: UCRT64
           update: true
@@ -125,12 +173,16 @@ jobs:
             mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-gnutls
             mingw-w64-ucrt-x86_64-libxml2 mingw-w64-ucrt-x86_64-lz4
       - name: Build OpenConnect
+        if: steps.openconnect.outputs.cache-hit != 'true'
         shell: pwsh
         env:
           MSYS_ROOT: ${{ steps.msys2.outputs.msys2-location }}
         run: |
+          ./scripts/build-openconnect-windows.ps1 -MsysRoot $env:MSYS_ROOT -MsysSubsystem ucrt64 -Prefix "$env:RUNNER_TEMP\openconnect" -TunnelType GProtect
+      - name: Use OpenConnect
+        shell: pwsh
+        run: |
           $prefix = Join-Path $env:RUNNER_TEMP 'openconnect'
-          ./scripts/build-openconnect-windows.ps1 -MsysRoot $env:MSYS_ROOT -MsysSubsystem ucrt64 -Prefix $prefix -TunnelType GProtect
           "OPENCONNECT_WINDOWS_PREFIX=$prefix" >> $env:GITHUB_ENV
           "$prefix\bin" >> $env:GITHUB_PATH
       - name: Build helpers
@@ -142,7 +194,7 @@ jobs:
           ./apps/gprotect/packaging/windows/collect.ps1 -OpenConnect $env:OPENCONNECT_WINDOWS_PREFIX
       - name: Test
         shell: pwsh
-        run: cargo test --locked -p gprotect -p gprotect-tunnel -p gprotect-ipc
+        run: cargo test --locked --release -p gprotect -p gprotect-tunnel -p gprotect-ipc
       - name: Build the installer
         shell: bash
         run: |
@@ -155,10 +207,14 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, macos, windows]
+    needs: [find-build, linux, macos, windows]
+    if: >-
+      ${{ !cancelled() && github.ref_type == 'tag' && needs.find-build.result == 'success' &&
+          (needs.find-build.outputs.run != '' ||
+           (needs.linux.result == 'success' && needs.macos.result == 'success' && needs.windows.result == 'success')) }}
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v6
@@ -168,6 +224,8 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+          run-id: ${{ needs.find-build.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
