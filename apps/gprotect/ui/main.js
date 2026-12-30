@@ -12,7 +12,15 @@ const STATUS = {
   disconnecting: "Disconnecting…",
 };
 
-let view = { status: "disconnected", servers: [] };
+// What the footer button says; it stays out of the way while an update is shown.
+const CHECK = {
+  unknown: "Check for updates",
+  checking: "Checking…",
+  upToDate: "Up to date",
+  checkFailed: "Couldn’t check. Try again",
+};
+
+let view = { status: "disconnected", servers: [], update: { state: "unknown" } };
 let shownPrompt = "null";
 let localError = "";
 
@@ -45,7 +53,8 @@ function render() {
 
   const action = $("action");
   action.textContent = idle ? "Connect" : status === "connecting" ? "Cancel" : "Disconnect";
-  action.disabled = status === "disconnecting" || (idle && !address());
+  const installing = view.update.state === "installing";
+  action.disabled = status === "disconnecting" || (idle && (!address() || installing));
   action.classList.toggle("primary", idle);
 
   $("error").textContent = localError || (view.error?.untrusted ? "" : (view.error?.message ?? ""));
@@ -53,6 +62,34 @@ function render() {
   renderServer();
   renderFacts();
   renderPrompt();
+  renderUpdate();
+}
+
+function renderUpdate() {
+  const { state, version, percent, error } = view.update;
+  $("version").textContent = view.version ? `Version ${view.version}` : "";
+  $("check").hidden = !(state in CHECK);
+  $("check").textContent = CHECK[state] ?? "";
+  $("check").disabled = state === "checking";
+
+  $("update").hidden = state in CHECK;
+  if (state in CHECK) return;
+  $("update-title").textContent = {
+    available: error ? "The update didn’t finish" : `GProtect ${version} is available`,
+    downloading: `Downloading GProtect ${version}`,
+    installing: `Installing GProtect ${version}`,
+  }[state];
+  $("update-detail").textContent = {
+    available: error || (view.status === "disconnected" ? "The app restarts by itself." : "Your VPN will disconnect."),
+    downloading: `${percent}%`,
+    installing: "The app restarts when it’s done.",
+  }[state];
+  $("update-detail").title = $("update-detail").textContent;
+  $("install").hidden = state !== "available";
+  $("install").textContent = error ? "Try again" : "Update";
+  $("update-progress").hidden = state === "available";
+  if (state === "downloading") $("update-progress").value = percent;
+  else $("update-progress").removeAttribute("value");
 }
 
 function renderServer() {
@@ -72,7 +109,6 @@ function renderServer() {
     $("trust").checked = server.trustCertificate;
     $("remove").disabled = view.status !== "disconnected";
   }
-  $("version").textContent = view.version ? `GProtect ${view.version}` : "";
 }
 
 function renderFacts() {
@@ -196,6 +232,9 @@ $("log").addEventListener("click", () => {
   call("open_log");
 });
 $("quit").addEventListener("click", () => call("quit"));
+$("repository").addEventListener("click", () => call("open_repository"));
+$("check").addEventListener("click", () => call("check_for_updates"));
+$("install").addEventListener("click", () => call("install_update"));
 
 $("sign-in").addEventListener("submit", (event) => {
   event.preventDefault();

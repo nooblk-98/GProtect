@@ -5,6 +5,7 @@ use std::{
   time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use anyhow::Context;
 use gpapi::error::{PortalError, ServerTlsErrorKind};
 use gprotect_ipc::{FromHelper, ToHelper, TunnelInfo, TunnelRequest};
 use serde::Serialize;
@@ -16,10 +17,13 @@ use crate::{
   config::{Config, GatewayEntry, Mode, Server},
   helper::Helper,
   sign_in::{Prompt, SignIn, Update, is_cancelled},
+  update::{self, UpdateState},
 };
 
 /// Time for the helper to log out and restore the network settings.
 const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+
+const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,6 +61,7 @@ pub struct View {
   pub sent: u64,
   pub servers: Vec<Server>,
   pub version: &'static str,
+  pub update: UpdateState,
 }
 
 #[derive(Default)]
@@ -65,6 +70,7 @@ struct Inner {
   view: View,
   answer: Option<oneshot::Sender<Vec<String>>>,
   cancel: Option<CancellationToken>,
+  update: Option<update::Update>,
 }
 
 #[derive(Clone)]
@@ -140,7 +146,9 @@ impl App {
     let cancel = CancellationToken::new();
     {
       let mut inner = self.inner.lock().unwrap();
-      if inner.view.status != Status::Disconnected {
+      // Installing an update replaces the programs a connection needs.
+      let installing = matches!(inner.view.update, UpdateState::Installing { .. });
+      if inner.view.status != Status::Disconnected || installing {
         return;
       }
       // Claimed under the lock, so two clicks cannot start two connections.
@@ -160,6 +168,7 @@ impl App {
         *view = View {
           servers: std::mem::take(&mut view.servers),
           version: view.version,
+          update: std::mem::take(&mut view.update),
           error: match result {
             Err(error) if !is_cancelled(&error) => {
               log::error!("Connection to {address} failed: {error:#}");
@@ -187,6 +196,105 @@ impl App {
     if let (Some(answer), Some(values)) = (answer, values) {
       let _ = answer.send(values);
     }
+  }
+
+  /// Looks for a newer release now and then, for as long as the app runs.
+  pub async fn watch_for_updates(self) {
+    loop {
+      self.check_for_updates().await;
+      tokio::time::sleep(UPDATE_CHECK_INTERVAL).await;
+    }
+  }
+
+  pub async fn check_for_updates(&self) {
+    {
+      let mut inner = self.inner.lock().unwrap();
+      if matches!(
+        inner.view.update,
+        UpdateState::Checking | UpdateState::Downloading { .. } | UpdateState::Installing { .. }
+      ) {
+        return;
+      }
+      inner.view.update = UpdateState::Checking;
+    }
+    self.update(|_| {});
+    let state = match update::check().await {
+      Ok(Some(update)) => {
+        let version = update.version.clone();
+        log::info!("GProtect {version} is available");
+        self.inner.lock().unwrap().update = Some(update);
+        UpdateState::Available { version, error: None }
+      }
+      Ok(None) => UpdateState::UpToDate,
+      Err(error) => {
+        log::warn!("Could not check for updates: {error:#}");
+        UpdateState::CheckFailed
+      }
+    };
+    self.update(|view| view.update = state);
+  }
+
+  /// Downloads and installs the available update, then restarts the app.
+  pub async fn install_update(&self) {
+    let update = {
+      let mut inner = self.inner.lock().unwrap();
+      let UpdateState::Available { version, .. } = &inner.view.update else {
+        return;
+      };
+      let version = version.clone();
+      inner.view.update = UpdateState::Downloading { version, percent: 0 };
+      inner.update.clone()
+    };
+    self.update(|_| {});
+    let Some(update) = update else { return };
+    if let Err(error) = self.run_update(&update).await {
+      log::error!("The update failed: {error:#}");
+      self.update(|view| {
+        view.update = UpdateState::Available {
+          version: update.version,
+          error: Some(error.to_string()),
+        }
+      });
+    }
+  }
+
+  async fn run_update(&self, update: &update::Update) -> anyhow::Result<()> {
+    let directory = tempfile::Builder::new().prefix("gprotect-update-").tempdir()?;
+    let file = update
+      .download(directory.path(), |percent| {
+        self.update(|view| {
+          view.update = UpdateState::Downloading {
+            version: update.version.clone(),
+            percent,
+          }
+        })
+      })
+      .await?;
+    self.update(|view| {
+      view.update = UpdateState::Installing {
+        version: update.version.clone(),
+      }
+    });
+    // From here on no new connection can start, so this wait is final.
+    self.disconnect();
+    let mut status = self.status();
+    tokio::time::timeout(
+      DISCONNECT_TIMEOUT + Duration::from_secs(5),
+      status.wait_for(|status| *status == Status::Disconnected),
+    )
+    .await
+    .context("The VPN is taking too long to disconnect")??;
+    update::install(&file).await?;
+    log::info!("Installed GProtect {}", update.version);
+    if cfg!(windows) {
+      // The installer is still running from there, and starts the app again.
+      let _ = directory.keep();
+      self.handle.exit(0);
+    } else {
+      drop(directory);
+      self.handle.request_restart();
+    }
+    Ok(())
   }
 
   async fn session(&self, server: Server, cancel: CancellationToken) -> anyhow::Result<()> {

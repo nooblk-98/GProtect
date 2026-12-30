@@ -4,6 +4,7 @@ mod app;
 mod config;
 mod helper;
 mod sign_in;
+mod update;
 
 use std::{fs::OpenOptions, io::Write, path::PathBuf, time::Duration};
 
@@ -17,6 +18,7 @@ use tauri::{
 };
 use tauri_plugin_opener::OpenerExt;
 
+const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 const MAIN_WINDOW: &str = "main";
 
 struct LogFile(PathBuf);
@@ -73,6 +75,26 @@ fn open_log(handle: AppHandle, log: State<LogFile>) -> Result<(), String> {
     .opener()
     .open_path(log.0.to_string_lossy(), None::<&str>)
     .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn open_repository(handle: AppHandle) -> Result<(), String> {
+  handle
+    .opener()
+    .open_url(REPOSITORY, None::<&str>)
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn check_for_updates(app: State<'_, App>) -> Result<(), ()> {
+  app.check_for_updates().await;
+  Ok(())
+}
+
+#[tauri::command]
+async fn install_update(app: State<'_, App>) -> Result<(), ()> {
+  app.install_update().await;
+  Ok(())
 }
 
 #[tauri::command]
@@ -180,6 +202,9 @@ fn main() -> anyhow::Result<()> {
       set_options,
       remove_server,
       open_log,
+      open_repository,
+      check_for_updates,
+      install_update,
       quit
     ])
     .setup(|tauri| {
@@ -200,6 +225,7 @@ fn main() -> anyhow::Result<()> {
         log::warn!("The tray icon is not available: {error}");
       }
       handle.manage(HasTray(tray.is_ok()));
+      tauri::async_runtime::spawn(handle.state::<App>().inner().clone().watch_for_updates());
       Ok(())
     })
     .on_window_event(|window, event| {

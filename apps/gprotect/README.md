@@ -26,9 +26,21 @@ proves itself with a one-time token from a private file before it is given the
 VPN session. It takes no paths or commands from the window, and disconnects if
 the window goes away. The messages are in [`gprotect-ipc`](../../crates/gprotect-ipc/src/lib.rs).
 
+## Updates
+
+[`update.rs`](src-tauri/src/update.rs) asks GitHub for the latest release and
+offers it when its version is higher and it has a file for this computer. The
+file must match the SHA-256 checksum GitHub publishes for it. It is then
+installed with the package manager (Linux), by replacing the app bundle (macOS)
+or by running the installer (Windows). Releases are not signed with a separate
+key, so whoever can publish a release here can update every installation.
+
 ## Develop
 
-Install the build prerequisites from the [main README](../../docs/gpclient.md#building-from-source), then:
+Install [Rust](https://www.rust-lang.org/tools/install) 1.91 or later. The
+"Install build dependencies" steps in the
+[build workflow](../../.github/workflows/gprotect.yaml) list what else each
+system needs. Then:
 
 ```sh
 git submodule update --init
@@ -50,6 +62,6 @@ Connect to `127.0.0.1:8443` and `ping 10.99.0.1` through the tunnel. Add
 ## Release
 
 1. Set the version in `src-tauri/Cargo.toml` and in the main README's download links.
-2. Add a section for it to [CHANGELOG.md](CHANGELOG.md). It becomes the release notes.
+2. Add a section for it to [CHANGELOG.md](../../CHANGELOG.md). It becomes the release notes.
 3. Push a matching tag, such as `v1.1.1`. The **GProtect app** workflow builds
    the installers and publishes them.

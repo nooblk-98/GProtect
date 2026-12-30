@@ -11,9 +11,10 @@
 <p align="center">
   <a href="#download">Download</a> ·
   <a href="#connect">Connect</a> ·
+  <a href="#updates">Updates</a> ·
   <a href="#options">Options</a> ·
   <a href="#troubleshooting">Troubleshooting</a> ·
-  <a href="apps/gprotect/CHANGELOG.md">What’s new</a>
+  <a href="CHANGELOG.md">What’s new</a>
 </p>
 
 <p align="center">
@@ -33,6 +34,7 @@ Type your VPN address, sign in, and you’re connected. GProtect works with comp
 - **Remembers your servers and username.** It never saves your password.
 - **Stays out of the way** in the system tray or menu bar while you’re connected.
 - **Restores your network settings** when you disconnect.
+- **Updates itself.** When a new version is out, press **Update** and the app does the rest.
 - **Follows your system’s light or dark theme.**
 
 ## Download
@@ -73,6 +75,20 @@ sudo dnf install ./GProtect-1.1.1-*.rpm   # Fedora
 
 The shield turns green when you’re connected. You can close the window and the VPN stays on. Open it again from the tray or menu bar icon, and choose **Disconnect** when you’re done.
 
+## Updates
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/gprotect-update-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/gprotect-update-light.png">
+    <img alt="GProtect showing that a new version is available, with an Update button" src="docs/images/gprotect-update-light.png" width="330">
+  </picture>
+</p>
+
+GProtect looks for a new version on GitHub when it starts and every few hours. When there is one, press **Update**. The app downloads it, checks it, installs it and opens again. Approve the administrator prompt if your computer shows one. If the VPN is on, it disconnects first, so connect again afterwards.
+
+Your version is at the bottom of the window, with a button to check for updates yourself.
+
 ## Options
 
 <p align="center">
@@ -99,6 +115,9 @@ Check your username and password, and try again. If your organization uses codes
 **I’m connected but can’t reach some sites or apps**
 Turn on **Send host report (HIP)** in the **•••** menu and reconnect. If that doesn’t help, ask your VPN administrator whether your account has access.
 
+**An update doesn’t install**
+Try again, and approve the administrator prompt. On a Mac, GProtect must be in the **Applications** folder. You can also install the new version yourself from the [releases page](https://github.com/nooblk-98/GProtect/releases).
+
 **It still doesn’t work**
 Choose **Open log** in the **•••** menu. The log shows what happened during the last connection and is useful to your VPN administrator. Look through it before you share it, because it can include server addresses and your username.
 
@@ -106,12 +125,27 @@ Choose **Open log** in the **•••** menu. The log shows what happened durin
 
 - Sign-in with a client certificate, or with a security key that needs your own browser
 - Windows on ARM and Intel Macs
-- Automatic updates
+
+## Open Source Components
+
+| Component | Type | License |
+|-----------|------|---------|
+| [GProtect](apps/gprotect) | Application | [GPL-3.0](LICENSE) |
+| [gpapi](crates/gpapi) | Crate | [MIT](crates/gpapi/LICENSE) |
+| [openconnect](crates/openconnect) | Rust wrapper crate | [MIT](crates/openconnect/LICENSE) |
+| [upstream OpenConnect](crates/openconnect/deps/openconnect) | C library | [LGPL-2.1](crates/openconnect/deps/openconnect/COPYING.LGPL) |
+| [common](crates/common) | Crate | [MIT](crates/common/LICENSE) |
+| [browser-launcher](crates/browser-launcher) | Crate | [MIT](crates/browser-launcher/LICENSE) |
+| [auth](crates/auth) | Crate | [GPL-3.0](crates/auth/LICENSE) |
+| [gpservice](apps/gpservice) | Application | [GPL-3.0](apps/gpservice/LICENSE) |
+| [gpclient](apps/gpclient) | Application | [GPL-3.0](apps/gpclient/LICENSE) |
+| [gpauth](apps/gpauth) | Application | [GPL-3.0](apps/gpauth/LICENSE) |
+| [gpgui-helper](apps/gpgui-helper) | Application | [GPL-3.0](apps/gpgui-helper/LICENSE) |
 
 ## About
 
 GProtect is free and open source under the [GPL-3.0 license](LICENSE). It is an independent project and is not affiliated with or endorsed by Palo Alto Networks, Inc.
 
-It is built on [GlobalProtect-openconnect](https://github.com/yuezk/GlobalProtect-openconnect) and [OpenConnect](https://www.infradead.org/openconnect/). GProtect is not GP Connect, the commercial app from the GlobalProtect-openconnect project. The guide to that app and the `gpclient` command line is [here](docs/gpclient.md).
+It is built on [GlobalProtect-openconnect](https://github.com/yuezk/GlobalProtect-openconnect) and [OpenConnect](https://www.infradead.org/openconnect/). GProtect is not GP Connect, the commercial app from the GlobalProtect-openconnect project. For that app or the `gpclient` command line, go to [that project](https://github.com/yuezk/GlobalProtect-openconnect).
 
 Want to build or change GProtect? See the [developer guide](apps/gprotect/README.md).

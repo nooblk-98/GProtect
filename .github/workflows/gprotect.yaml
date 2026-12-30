@@ -175,7 +175,7 @@ jobs:
           version=${GITHUB_REF_NAME#v}
           grep -qx "version = \"$version\"" apps/gprotect/src-tauri/Cargo.toml
           awk -v heading="## $version" '$0 == heading { found = 1; next } /^## / { found = 0 } found' \
-            apps/gprotect/CHANGELOG.md > notes.md
+            CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md
           cd artifacts
           sha256sum -- * > SHA256SUMS

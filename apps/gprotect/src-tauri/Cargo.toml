@@ -1,6 +1,7 @@
 [package]
 name = "gprotect"
 description = "A simple GlobalProtect VPN client"
+repository = "https://github.com/nooblk-98/GProtect"
 rust-version.workspace = true
 version = "1.1.1"
 edition.workspace = true
@@ -15,8 +16,10 @@ gpapi = { path = "../../../crates/gpapi", features = ["webview-auth"] }
 anyhow.workspace = true
 env_logger.workspace = true
 log.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tauri = { workspace = true, features = ["tray-icon"] }
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"

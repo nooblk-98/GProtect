@@ -112,6 +112,17 @@ impl Helper {
   }
 }
 
+/// The program that shows Linux's administrator prompt.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn pkexec() -> String {
+  // Lets the end-to-end tests run where no desktop can show a prompt.
+  #[cfg(debug_assertions)]
+  if let Ok(launcher) = std::env::var("GPROTECT_TEST_ELEVATE") {
+    return launcher;
+  }
+  "pkexec".into()
+}
+
 const DENIED: &str = "Administrator permission is needed to connect the VPN";
 
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -121,11 +132,7 @@ mod elevate {
   use anyhow::Context;
 
   pub async fn run(program: PathBuf, session: PathBuf) -> anyhow::Result<()> {
-    let launcher = "pkexec".to_string();
-    // Lets the end-to-end test run where no desktop can show a prompt.
-    #[cfg(debug_assertions)]
-    let launcher = std::env::var("GPROTECT_TEST_ELEVATE").unwrap_or(launcher);
-    let status = tokio::process::Command::new(launcher)
+    let status = tokio::process::Command::new(super::pkexec())
       .arg(program)
       .arg("--session")
       .arg(session)
