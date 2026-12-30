@@ -21,5 +21,5 @@ The first release of GProtect, a simple GlobalProtect VPN app for Windows, macOS
 
 - Connecting has been tested only on Linux, with a test server. The Windows and Mac installers are built automatically but nobody has connected or updated with them yet.
 - The installers aren't signed, so Windows and macOS show a warning the first time. The README explains how to continue.
-- There is no version for Intel Macs or Windows on ARM.
+- There is no version for Intel Macs. Windows on ARM is planned for the next release.
 - Client certificates, and security keys that need your own browser, aren't supported yet.

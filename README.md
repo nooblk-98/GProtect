@@ -46,6 +46,16 @@ Type your VPN address, sign in, and you’re connected. GProtect works with comp
 | Ubuntu 22.04 or later, Debian 12 or later | [Intel/AMD (.deb)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect_1.1.1_amd64.deb) · [ARM (.deb)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect_1.1.1_arm64.deb) |
 | Fedora | [Intel/AMD (.rpm)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect-1.1.1-1.x86_64.rpm) · [ARM (.rpm)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect-1.1.1-1.aarch64.rpm) |
 
+### Supported processors
+
+| System | Intel/AMD (x64) | ARM (arm64) |
+| --- | --- | --- |
+| Windows | ✅ | Planned for the next release |
+| macOS | Not available | ✅ Apple silicon (M1 or later) |
+| Linux | ✅ | ✅ |
+
+Not sure which you have? On Windows, look at **Settings > System > About > System type**. On a Mac, choose **Apple menu > About This Mac**. On Linux, run `uname -m`: `x86_64` is Intel/AMD and `aarch64` is ARM.
+
 Every version is on the [releases page](https://github.com/nooblk-98/GProtect/releases).
 
 ### Windows
@@ -124,7 +134,7 @@ Choose **Open log** in the **•••** menu. The log shows what happened durin
 ## Not available yet
 
 - Sign-in with a client certificate, or with a security key that needs your own browser
-- Windows on ARM and Intel Macs
+- Windows on ARM (planned for the next release) and Intel Macs
 
 ## Open Source Components
 
