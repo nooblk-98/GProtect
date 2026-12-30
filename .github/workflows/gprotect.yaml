@@ -10,6 +10,8 @@ on:
       - crates/**
       - packaging/files/usr/libexec/gpclient/vpnc-script
       - scripts/build-openconnect-windows.*
+      - scripts/macos-openconnect-library.sh
+      - codemagic.yaml
       - Cargo.toml
       - Cargo.lock
   push:
@@ -109,62 +111,9 @@ jobs:
           path: artifacts/*
           if-no-files-found: error
 
-  # GitHub is often short of Mac machines, and drops a job that waits 15 minutes.
-  # Two kinds are asked for, and either one makes the same app.
+  # Codemagic builds the Mac app, because GitHub is often short of Mac machines.
+  # Its free minutes are limited, so an earlier app made from the same files is reused.
   macos:
-    needs: find-build
-    if: needs.find-build.outputs.run == ''
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-15, macos-26]
-    runs-on: ${{ matrix.runner }}
-    continue-on-error: true
-    env:
-      MACOSX_DEPLOYMENT_TARGET: "15.0"
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          submodules: recursive
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-      - uses: Swatinem/rust-cache@v2
-      - name: Install build dependencies
-        run: |
-          brew install autoconf automake libtool gettext pkgconf dylibbundler
-          if [ "${{ matrix.runner }}" = macos-15 ]; then
-            brew install gnutls lz4
-          else
-            # The app carries these libraries, so they must also run on macOS 15.
-            for formula in $(brew deps --topological gnutls) gnutls lz4; do
-              brew fetch --bottle-tag=arm64_sequoia "$formula"
-              brew uninstall --ignore-dependencies --force "$formula"
-              brew install --ignore-dependencies "$(brew --cache --bottle-tag=arm64_sequoia "$formula")"
-            done
-          fi
-          echo "$(brew --prefix libtool)/libexec/gnubin" >> "$GITHUB_PATH"
-      - name: Test
-        run: cargo test --locked --release -p gprotect -p gprotect-tunnel -p gprotect-ipc
-      - name: Build the app
-        run: |
-          cargo build --locked --release -p gprotect-tunnel -p gpauth
-          cd apps/gprotect/src-tauri
-          npx --yes "$TAURI_CLI" build --bundles app
-      - name: Bundle libraries and create the disk image
-        run: bash apps/gprotect/packaging/macos/package.sh artifacts
-      - uses: actions/upload-artifact@v7
-        with:
-          name: gprotect-macos-arm64
-          path: artifacts/*
-          if-no-files-found: error
-          overwrite: true
-
-  # If no GitHub Mac has started after a few minutes, Codemagic builds the app.
-  # Its free minutes are limited, so it is not asked while a GitHub Mac is at work.
-  macos-codemagic:
     needs: find-build
     if: >-
       needs.find-build.outputs.run == '' &&
@@ -174,33 +123,49 @@ jobs:
     permissions:
       actions: read
       contents: read
+    env:
+      COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ env.COMMIT }}
           persist-credentials: false
-      - name: Wait for a GitHub Mac
-        id: github
+      - name: Look for an app made from the same files
+        id: earlier
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for _ in $(seq 9); do
-            started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=50" \
-              --jq '[.jobs[] | select(.name | startswith("macos (")) | select(.status == "in_progress" or .conclusion == "success")] | length')
-            if [ "$started" -gt 0 ]; then
-              echo "A GitHub Mac is building the app"
-              echo "started=true" >> "$GITHUB_OUTPUT"
-              exit
+          # Everything the Mac app is made from, submodules included.
+          sources() {
+            git ls-tree -r "$1" -- Cargo.toml Cargo.lock rust-toolchain.toml .cargo .gitmodules apps crates packaging scripts LICENSE |
+              grep -vE '\.md$|/tests/|/packaging/(linux|windows)/|/codemagic\.sh$|build-openconnect-windows'
+            git show "$1:codemagic.yaml" | grep -vE '^ *(#|$)'
+          }
+          wanted=$(sources HEAD)
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=gprotect-macos-arm64&per_page=20" \
+            --jq '.artifacts[] | select(.expired | not) | .workflow_run | select(.head_repository_id == .repository_id) | "\(.id) \(.head_sha)"' |
+          while read -r run commit; do
+            git fetch --quiet --depth 1 origin "$commit" || continue
+            if [ "$(sources "$commit")" = "$wanted" ]; then
+              echo "Using the app from run $run"
+              echo "run=$run" >> "$GITHUB_OUTPUT"
+              break
             fi
-            sleep 20
           done
+      - uses: actions/download-artifact@v8
+        if: steps.earlier.outputs.run != ''
+        with:
+          name: gprotect-macos-arm64
+          path: artifacts
+          run-id: ${{ steps.earlier.outputs.run }}
+          github-token: ${{ github.token }}
       - name: Build on Codemagic
-        if: steps.github.outputs.started != 'true'
+        if: steps.earlier.outputs.run == ''
         env:
           CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
           CODEMAGIC_APP_ID: 6b34bb1b77c855d07d2991a3
           KIND: ${{ github.ref_type == 'tag' && 'tag' || 'branch' }}
           NAME: ${{ github.head_ref || github.ref_name }}
-          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           if [ -z "$CODEMAGIC_API_TOKEN" ]; then
             echo "::error::Add the repository secret CODEMAGIC_API_TOKEN, then run this job again."
@@ -208,7 +173,6 @@ jobs:
           fi
           exec bash apps/gprotect/packaging/macos/codemagic.sh "$KIND" "$NAME" "$COMMIT" artifacts
       - uses: actions/upload-artifact@v7
-        if: steps.github.outputs.started != 'true'
         with:
           name: gprotect-macos-arm64
           path: artifacts/*
@@ -283,7 +247,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [find-build, linux, macos, macos-codemagic, windows]
+    needs: [find-build, linux, macos, windows]
     if: ${{ !cancelled() && github.ref_type == 'tag' && needs.find-build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
