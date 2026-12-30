@@ -21,6 +21,8 @@
         <label class="menu-item"><input id="browser" type="checkbox" /> Sign in with my browser</label>
         <label class="menu-item"><input id="hip" type="checkbox" /> Send host report (HIP)</label>
         <label class="menu-item"><input id="trust" type="checkbox" /> Accept any certificate</label>
+        <label class="menu-item"><input id="remember" type="checkbox" /> Remember my sign-in</label>
+        <button id="forget" class="menu-item">Forget saved sign-in</button>
         <button id="certificate" class="menu-item"></button>
         <button id="certificate-remove" class="menu-item">Remove certificate</button>
         <hr />
@@ -55,27 +57,38 @@
           <button id="profile-add" class="menu-item">Add a profile…</button>
         </div>
       </div>
-      <p id="detail"></p>
 
-      <!-- Only until there is a profile. -->
-      <form id="server-form">
-        <label class="mode"><span class="sr">Server type</span>
-          <select id="mode">
-            <option value="portal">Portal</option>
-            <option value="gateway">Gateway</option>
-          </select>
-        </label>
-        <input id="address" aria-label="VPN server address" placeholder="vpn.example.com" autocomplete="off" autocapitalize="off" spellcheck="false" />
-      </form>
+      <!-- One size in every state, so that nothing around it moves. -->
+      <div id="panel">
+        <p id="detail"></p>
+        <!-- Only until there is a profile. -->
+        <form id="server-form">
+          <div class="row">
+            <label><span class="sr">Server type</span>
+              <select id="mode">
+                <option value="portal">Portal</option>
+                <option value="gateway">Gateway</option>
+              </select>
+            </label>
+          </div>
+          <input id="address" aria-label="VPN server address" placeholder="vpn.example.com" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        </form>
 
-      <label id="gateway-field">Gateway<select id="gateway" class="field"></select></label>
+        <div id="server">
+          <div id="server-row" class="row">
+            <span id="server-mode"></span>
+            <label id="gateway-field"><span class="sr">Gateway</span><select id="gateway"></select></label>
+          </div>
+          <button id="server-address" title="Edit this profile"></button>
+        </div>
 
-      <dl id="facts">
-        <div><dt>Time</dt><dd id="duration"></dd></div>
-        <div><dt>VPN address</dt><dd id="ip"></dd></div>
-        <div><dt>Received</dt><dd id="received"></dd></div>
-        <div><dt>Sent</dt><dd id="sent"></dd></div>
-      </dl>
+        <dl id="facts">
+          <div><dt>Time</dt><dd id="duration"></dd></div>
+          <div><dt>VPN address</dt><dd id="ip"></dd></div>
+          <div><dt>Received</dt><dd id="received"></dd></div>
+          <div><dt>Sent</dt><dd id="sent"></dd></div>
+        </dl>
+      </div>
 
       <button id="action" class="primary"></button>
       <p id="error" role="alert"></p>

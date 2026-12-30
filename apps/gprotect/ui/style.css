@@ -124,9 +124,10 @@ main {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   flex: 1;
   min-height: 0;
-  padding: 36px 24px 0;
+  padding: 0 24px;
 }
 
 #update {
@@ -213,6 +214,8 @@ footer {
   top: 44px;
   left: 12px;
   width: 240px;
+  max-height: calc(100vh - 52px);
+  overflow-y: auto;
 }
 
 .menu-item {
@@ -258,16 +261,38 @@ hr {
   display: grid;
   flex: none;
   place-items: center;
-  width: 112px;
-  height: 112px;
+  width: 104px;
+  height: 104px;
   border: 2px solid currentColor;
   border-radius: 50%;
   background: color-mix(in srgb, currentColor 8%, transparent);
   color: var(--muted);
 }
 
+/* Makes room for a message, an update, or both. */
+body:has(#error:not(:empty)) #badge {
+  width: 88px;
+  height: 88px;
+}
+
+body:has(#update:not([hidden])) #badge {
+  width: 76px;
+  height: 76px;
+}
+
+body:has(#update:not([hidden])):has(#error:not(:empty)) {
+  & #badge {
+    width: 52px;
+    height: 52px;
+  }
+
+  & #error {
+    -webkit-line-clamp: 2;
+  }
+}
+
 #badge svg {
-  width: 58px;
+  width: 52%;
   fill: none;
   stroke: currentColor;
   stroke-width: 3.4;
@@ -314,8 +339,7 @@ h1 {
 }
 
 #detail {
-  /* Keeps the button at the bottom, whatever is above it. */
-  margin: 2px 0 auto;
+  margin: 0;
   color: var(--muted);
   text-align: center;
   overflow-wrap: anywhere;
@@ -402,7 +426,7 @@ option {
 }
 
 #profile-list {
-  max-height: 152px;
+  max-height: 148px;
   overflow-y: auto;
 }
 
@@ -426,16 +450,52 @@ option {
   background-color: var(--hover);
 }
 
-#server-form,
-#gateway-field,
-#server-form,
-#facts {
+#panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
   width: 100%;
+  height: 112px;
+  margin: 10px 0;
 }
 
-.mode select {
-  margin-left: -4px;
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 30px;
   color: var(--muted);
+}
+
+.row select {
+  max-width: 220px;
+  color: inherit;
+  text-overflow: ellipsis;
+}
+
+#mode {
+  margin-left: -10px;
+}
+
+#gateway {
+  margin-right: -8px;
+}
+
+#server-address:disabled {
+  color: var(--muted);
+}
+
+#server-address {
+  width: 100%;
+  margin-top: 4px;
+  padding: 9px 12px;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 input:not([type="checkbox"]) {
@@ -448,9 +508,10 @@ input:not([type="checkbox"]) {
 }
 
 #facts {
+  margin: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px 16px;
+  gap: 6px 16px;
 }
 
 dt {
@@ -467,13 +528,13 @@ dd {
 
 #action {
   width: 100%;
-  margin-top: 14px;
   padding: 10px;
 }
 
 #error {
   display: -webkit-box;
-  height: 60px;
+  flex: none;
+  max-width: 100%;
   margin: 10px 0 0;
   overflow: hidden;
   -webkit-box-orient: vertical;
@@ -484,12 +545,15 @@ dd {
   user-select: text;
 }
 
-#error.short {
-  height: auto;
+#error:empty {
+  display: none;
+}
+
+#error.warning {
+  color: var(--muted);
 }
 
 #choose {
-  margin-bottom: 12px;
   margin-top: 8px;
   padding: 5px 14px;
 }

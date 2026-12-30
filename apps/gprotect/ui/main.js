@@ -50,7 +50,8 @@ function render() {
   $("status").textContent = STATUS[status];
   const server = profile();
   // While it reconnects there is a step only when signing in again.
-  $("detail").textContent = view.step || (online ? (view.gateway?.name ?? "") : server?.name ? server.address : "");
+  $("detail").textContent = view.step || (online ? (view.gateway?.name ?? "") : "");
+  $("detail").hidden = idle;
   $("server-form").hidden = Boolean(server);
   $("facts").hidden = !view.connectedAt;
 
@@ -60,10 +61,11 @@ function render() {
   action.disabled = status === "disconnecting" || (idle && ((!server && !address()) || installing));
   action.classList.toggle("primary", idle);
 
-  $("error").textContent = localError || (view.error?.untrusted ? "" : (view.error?.message ?? ""));
+  const problem = view.error?.untrusted ? "" : view.error?.message;
+  $("error").textContent = localError || problem || view.warning || "";
+  $("error").classList.toggle("warning", !localError && !problem);
   $("error").title = $("error").textContent;
   $("choose").hidden = !view.error?.needsCertificate || Boolean(localError);
-  $("error").classList.toggle("short", !$("choose").hidden);
   renderServer();
   renderSettings();
   renderFacts();
@@ -106,7 +108,10 @@ function renderServer() {
   if (!idle) toggleMenu($("profile"), $("profile-menu"), false);
 
   const choices = server?.mode === "portal" ? server.gateways : [];
-  $("gateway-field").hidden = !idle || choices.length === 0;
+  $("server").hidden = !server || Boolean(view.connectedAt);
+  $("server-row").hidden = !idle;
+  $("server-address").disabled = !idle;
+  $("gateway-field").hidden = choices.length === 0;
   const options = [new Option("Best gateway", ""), ...choices.map(({ name, address }) => new Option(name, address))];
   $("gateway").replaceChildren(...options);
   // A pick the portal no longer offers falls back to automatic.
@@ -117,6 +122,10 @@ function renderServer() {
   if (server) {
     $("profile-name").textContent = label(server);
     $("options-title").textContent = label(server);
+    $("server-mode").textContent = server.mode === "portal" ? "Portal" : "Gateway";
+    $("server-address").textContent = server.address;
+    $("remember").checked = !server.askSignIn;
+    $("forget").hidden = server.saved.length === 0;
     $("hip").checked = server.hip;
     $("trust").checked = server.trustCertificate;
     $("browser").checked = server.browser;
@@ -252,6 +261,14 @@ const saveOptions = () =>
   });
 for (const id of ["hip", "trust", "browser"]) $(id).addEventListener("change", saveOptions);
 
+$("remember").addEventListener("change", ({ target }) =>
+  call("set_remember", { id: view.selected, remember: target.checked }),
+);
+$("forget").addEventListener("click", () => {
+  closeMenus();
+  call("forget_sign_in", { id: view.selected });
+});
+
 const saveSettings = () =>
   call("set_settings", { autoReconnect: $("reconnect").checked, connectAtStart: $("connect-at-start").checked });
 $("reconnect").addEventListener("change", saveSettings);
@@ -315,6 +332,7 @@ async function finishEditing(command, args) {
 
 $("profile-add").addEventListener("click", () => editProfile());
 $("profile-edit").addEventListener("click", () => editProfile(profile()));
+$("server-address").addEventListener("click", () => editProfile(profile()));
 $("profile-cancel").addEventListener("click", () => $("profile-editor").close());
 $("profile-remove").addEventListener("click", () => finishEditing("remove_profile", { id: edited }));
 $("profile-editor").addEventListener("submit", (event) => {

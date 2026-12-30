@@ -36,7 +36,7 @@ Type your VPN address, sign in, and you’re connected. GProtect works with comp
 - **Starts with your computer** if you like, and can connect right away.
 - **Picks the best gateway for you,** or lets you choose one.
 - **Keeps several VPN profiles,** each with its own name and settings, so you can choose one and connect.
-- **Remembers your username.** It never saves your password. It keeps it in memory while the VPN is on, only to reconnect.
+- **Remembers your password** after the first connection, in your computer’s own password store. You can turn this off.
 - **Stays out of the way** in the system tray or menu bar while you’re connected.
 - **Restores your network settings** when you disconnect.
 - **Updates itself.** When a new version is out, press **Update** and the app does the rest.
@@ -46,10 +46,10 @@ Type your VPN address, sign in, and you’re connected. GProtect works with comp
 
 | Your computer | Download |
 | --- | --- |
-| Windows 10 or 11 | [Intel/AMD (.exe)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.4/GProtect_1.1.4_x64-setup.exe) · [ARM (.exe)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.4/GProtect_1.1.4_arm64-setup.exe) |
-| Mac with Apple silicon, macOS 15 or later | [Disk image (.dmg)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.4/GProtect_1.1.4_arm64.dmg) |
-| Ubuntu 22.04 or later, Debian 12 or later | [Intel/AMD (.deb)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.4/GProtect_1.1.4_amd64.deb) · [ARM (.deb)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.4/GProtect_1.1.4_arm64.deb) |
-| Fedora | [Intel/AMD (.rpm)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.4/GProtect-1.1.4-1.x86_64.rpm) · [ARM (.rpm)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.4/GProtect-1.1.4-1.aarch64.rpm) |
+| Windows 10 or 11 | [Intel/AMD (.exe)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.5/GProtect_1.1.5_x64-setup.exe) · [ARM (.exe)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.5/GProtect_1.1.5_arm64-setup.exe) |
+| Mac with Apple silicon, macOS 15 or later | [Disk image (.dmg)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.5/GProtect_1.1.5_arm64.dmg) |
+| Ubuntu 22.04 or later, Debian 12 or later | [Intel/AMD (.deb)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.5/GProtect_1.1.5_amd64.deb) · [ARM (.deb)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.5/GProtect_1.1.5_arm64.deb) |
+| Fedora | [Intel/AMD (.rpm)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.5/GProtect-1.1.5-1.x86_64.rpm) · [ARM (.rpm)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.5/GProtect-1.1.5-1.aarch64.rpm) |
 
 ### Supported processors
 
@@ -78,8 +78,8 @@ Open the installer. The app isn’t code-signed yet, so Windows may show a blue 
 Run the line for your system in the folder you downloaded to:
 
 ```sh
-sudo apt install ./GProtect_1.1.4_*.deb   # Ubuntu, Debian
-sudo dnf install ./GProtect-1.1.4-*.rpm   # Fedora
+sudo apt install ./GProtect_1.1.5_*.deb   # Ubuntu, Debian
+sudo dnf install ./GProtect-1.1.5-*.rpm   # Fedora
 ```
 
 ## Connect
@@ -89,6 +89,18 @@ sudo dnf install ./GProtect-1.1.4-*.rpm   # Fedora
 3. Your computer asks for administrator permission, because a VPN changes network settings. Approve it.
 
 The shield turns green when you’re connected. You can close the window and the VPN stays on. Open it again from the tray or menu bar icon, and choose **Disconnect** when you’re done.
+
+## Saved sign-in
+
+After you connect once, GProtect saves your password and doesn’t ask for it again. It keeps it in Windows Credential Manager, the Mac keychain or your Linux keyring, separately for each profile, and never in its own files or log.
+
+- **If the server refuses the saved password,** for example after you changed it, GProtect forgets it and asks you for the new one.
+- **Codes** from an app or a text message work only once, so you still enter those.
+- **Web sign-in** is remembered for as long as your organization allows. Some organizations ask every time.
+- **To use another account,** choose **Forget saved sign-in** in the **•••** menu and connect again.
+- **To stop saving,** turn off **Remember my sign-in** in the same menu. This also removes what was saved. Do this too if your password is different every time.
+
+Removing a profile removes its saved sign-in. On a Mac, macOS may ask after an update whether GProtect may use the saved password. Enter your Mac password and choose **Always Allow**. On Linux, saving needs a keyring such as GNOME Keyring or KWallet, which most desktops have.
 
 ## Profiles
 
@@ -106,7 +118,7 @@ If you use more than one VPN, make a profile for each. The first address you con
 - **Connect with one:** press the profile name, choose a profile, then **Connect**. If you’re connected, disconnect first.
 - **Change or remove one:** choose it, then **Edit this profile…** in the same list.
 
-Each profile keeps its own username, gateway, certificate and options.
+Each profile keeps its own sign-in, gateway, certificate and options.
 
 ## Updates
 
@@ -132,12 +144,12 @@ Your version is at the bottom of the window, with a button to check for updates 
   </picture>
 </p>
 
-- **Gateway:** after your first sign-in, choose one above **Connect**, or leave **Best gateway**.
+- **Gateway:** after your first sign-in, choose one above the server address, or leave **Best gateway**.
 - **Send host report (HIP):** in the **•••** menu. Some organizations need this report about your computer before they allow access.
 - **Sign in with my browser:** in the **•••** menu. Opens your organization’s sign-in page in your own browser instead of a GProtect window. If the server doesn’t allow that, GProtect uses its own window.
-- **Choose client certificate:** in the **•••** menu. For organizations that give you a certificate file (`.p12`, `.pfx` or `.pem`). GProtect asks for its password when you connect.
+- **Choose client certificate:** in the **•••** menu. For organizations that give you a certificate file (`.p12`, `.pfx` or `.pem`). GProtect asks for its password the first time you connect.
 - **Reconnect automatically:** in the **•••** menu, and on from the start. When the connection drops, GProtect gets it back. If your sign-in has expired, it signs in again, and asks you only when it needs a new code or web sign-in.
-- **Start with the computer:** in the **•••** menu. GProtect starts quietly in the tray or menu bar. Turn on **Then connect the VPN** to connect with the profile you chose last too. You still enter your password and approve the administrator prompt, because GProtect saves neither.
+- **Start with the computer:** in the **•••** menu. GProtect starts quietly in the tray or menu bar. Turn on **Then connect the VPN** to connect with the profile you chose last too. You still approve the administrator prompt, and enter a code if your organization uses them.
 - **Accept any certificate:** in the **•••** menu. Turns off certificate checks for that profile, so leave it off unless your VPN administrator says otherwise.
 
 ## Troubleshooting
@@ -147,6 +159,9 @@ Check the address first, in **Edit this profile…**. Use the server’s name in
 
 **The server doesn’t accept my sign-in**
 Check your username and password, and try again. If your organization uses codes, wait for a new one.
+
+**GProtect still asks for my password every time**
+Check that **Remember my sign-in** is on in the **•••** menu. If a message says the password couldn’t be saved, your computer’s password store is locked or missing.
 
 **I’m connected but can’t reach some sites or apps**
 Turn on **Send host report (HIP)** in the **•••** menu and reconnect. If that doesn’t help, ask your VPN administrator whether your account has access.

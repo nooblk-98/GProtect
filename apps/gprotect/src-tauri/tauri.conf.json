@@ -15,7 +15,7 @@
         "label": "main",
         "title": "GProtect",
         "width": 360,
-        "height": 540,
+        "height": 480,
         "resizable": false,
         "maximizable": false,
         "center": true,

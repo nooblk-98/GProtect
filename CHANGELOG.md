@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.1.5
+
+### Added
+
+- **Your password is remembered.** After you connect once, GProtect saves your password and uses it from then on. It is kept in Windows Credential Manager, the Mac keychain or your Linux keyring, separately for each profile. The password of a client certificate is saved too.
+- Web sign-in is remembered for as long as your organization allows.
+- **Forget saved sign-in** and **Remember my sign-in** in the **•••** menu, to remove what was saved or to turn saving off.
+
+### Changed
+
+- The window is smaller and better arranged, without the empty space in the middle. The server address and gateway are together above **Connect**.
+- If the server refuses a saved password, GProtect forgets it and asks you, instead of trying it again.
+
+### Known limits
+
+- Codes from an app or a text message work only once, so you still enter those. You also still approve the administrator prompt.
+- Connecting with a saved password was tested on Linux, with a test server. On Windows and Mac, only saving and reading passwords was tested, automatically.
+- On a Mac, macOS may ask after an update whether GProtect may use the saved password. Choose **Always Allow**.
+- The installers aren't signed, so Windows and macOS show a warning the first time. The README explains how to continue.
+- There is no version for Intel Macs.
+
 ## 1.1.4
 
 ### Added

@@ -1,6 +1,6 @@
 //! Sign-in: portal, gateway choice and gateway login. Runs as the ordinary
 //! user and ends with a gateway cookie for the tunnel helper.
-use std::{collections::HashMap, path::Path};
+use std::path::Path;
 
 use gpapi::{
   auth::AuthenticationCancelled,
@@ -18,7 +18,10 @@ use serde::Serialize;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use crate::config::{CertificateFile, GatewayEntry, Mode, Server};
+use crate::{
+  config::{CertificateFile, GatewayEntry, Mode, Server},
+  vault::{Kind, Passwords, Saved, WebSession},
+};
 
 /// Password attempts before giving up, so a mistake cannot lock the account.
 const MAX_ATTEMPTS: usize = 3;
@@ -50,6 +53,8 @@ pub enum Update {
   Prompt(Prompt, oneshot::Sender<Vec<String>>),
   Username(String),
   Gateways(Vec<GatewayEntry>),
+  /// Something to save for the next time, or `None` to forget it.
+  Keep(Kind, Option<Vec<u8>>),
 }
 
 pub struct SignedIn {
@@ -62,15 +67,26 @@ pub struct SignedIn {
 }
 
 /// What the server accepted, so that a lost connection can sign in again by
-/// itself. Kept in memory for as long as the VPN is on, and never saved.
+/// itself. Kept for as long as the VPN is on. It starts with what was saved.
 #[derive(Default)]
 pub struct Memory {
-  /// By server address. A portal and its gateway can have different passwords.
-  passwords: HashMap<String, PasswordCredential>,
+  /// What the system's password store has, or is about to have.
+  saved: Saved,
+  passwords: Passwords,
   portal_cookie: Option<AuthCookieCredential>,
   identity: Option<ClientIdentity>,
   /// The latest sign-in needed the user, so repeating it would ask them again.
   pub asked: bool,
+}
+
+impl Memory {
+  pub fn new(saved: Saved) -> Self {
+    Self {
+      passwords: saved.passwords.clone(),
+      saved,
+      ..Self::default()
+    }
+  }
 }
 
 pub struct SignIn<'a> {
@@ -80,13 +96,32 @@ pub struct SignIn<'a> {
   updates: mpsc::UnboundedSender<Update>,
   cancel: CancellationToken,
   sessions: GatewaySessions,
+  /// The latest login got as far as asking for a code.
+  code_asked: bool,
 }
+
+/// The login was fine, but there is nothing to connect to.
+#[derive(Debug)]
+struct InternalNetwork;
+
+impl std::fmt::Display for InternalNetwork {
+  fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    formatter.write_str("You are on the internal network, where this gateway does not use a VPN tunnel")
+  }
+}
+
+impl std::error::Error for InternalNetwork {}
 
 /// The gateway refused the login, as opposed to being unreachable.
 pub fn is_rejection(error: &anyhow::Error) -> bool {
   !is_cancelled(error)
     && ServerTlsErrorKind::from_error(error).is_none()
     && !matches!(error.downcast_ref(), Some(PortalError::NetworkError(_)))
+}
+
+/// Whether signing in differently may help.
+fn refused_login(error: &anyhow::Error) -> bool {
+  is_rejection(error) && !error.is::<InternalNetwork>()
 }
 
 /// Servers often send only a code such as "auth-failed", so say what it means.
@@ -144,6 +179,7 @@ impl<'a> SignIn<'a> {
       updates,
       cancel,
       sessions: GatewaySessions::default(),
+      code_asked: false,
     }
   }
 
@@ -188,6 +224,14 @@ impl<'a> SignIn<'a> {
     }
     let name = Path::new(&file.path).file_name().unwrap_or_default().to_string_lossy();
     let mut identity = open_certificate(&file, None)?;
+    if identity.is_none()
+      && let Some(password) = self.memory.saved.certificate.take()
+    {
+      identity = open_certificate(&file, Some(&password))?;
+      if identity.is_none() {
+        self.keep(Kind::Certificate, None::<()>);
+      }
+    }
     let mut error = None;
     // A wrong password is only checked here, so it cannot lock anything.
     while identity.is_none() {
@@ -197,10 +241,43 @@ impl<'a> SignIn<'a> {
         return Err(AuthenticationCancelled.into());
       };
       identity = open_certificate(&file, Some(password))?;
+      if identity.is_some() {
+        self.keep(Kind::Certificate, Some(password));
+      }
       error = Some("That password doesn’t open the certificate. Please try again.".to_string());
     }
     self.memory.identity = identity;
     Ok(())
+  }
+
+  fn keep(&self, kind: Kind, value: Option<impl Serialize>) {
+    let value = value.map(|value| serde_json::to_vec(&value).expect("sign-ins are plain text"));
+    let _ = self.updates.send(Update::Keep(kind, value));
+  }
+
+  /// The server accepted the password for `key`.
+  fn accepted(&mut self, key: &str) {
+    let Some(password) = self.memory.passwords.get(key) else {
+      return;
+    };
+    let same =
+      |saved: &PasswordCredential| saved.username() == password.username() && saved.password() == password.password();
+    if !self.memory.saved.passwords.get(key).is_some_and(same) {
+      self.memory.saved.passwords.insert(key.to_string(), password.clone());
+      self.keep(Kind::Password, Some(&self.memory.saved.passwords));
+    }
+  }
+
+  /// The server refused the password for `key`. It is never tried again, not
+  /// even the next time, because repeating it could lock the account.
+  fn refused(&mut self, key: &str) {
+    self.memory.passwords.remove(key);
+    // After a code, it was more likely the code that was wrong. Trying the
+    // password again then takes another code, so it can't repeat by itself.
+    if !self.code_asked && self.memory.saved.passwords.remove(key).is_some() {
+      let left = &self.memory.saved.passwords;
+      self.keep(Kind::Password, (!left.is_empty()).then_some(left));
+    }
   }
 
   fn step(&self, text: impl Into<String>) {
@@ -242,7 +319,6 @@ impl<'a> SignIn<'a> {
   }
 
   /// The password `address` accepted before, or else a new one from the user.
-  /// It is remembered until the server refuses it.
   async fn password(
     &mut self,
     address: &str,
@@ -349,6 +425,12 @@ impl<'a> SignIn<'a> {
 
   async fn portal_config(&mut self, address: &str, form: &Prelogin) -> anyhow::Result<(Credential, PortalConfig)> {
     let params = self.params(false);
+    if let Some(web) = self.memory.saved.web.take()
+      && web.portal == address
+      && matches!(form, Prelogin::Saml(_))
+    {
+      self.memory.portal_cookie.get_or_insert(web.cookie);
+    }
     // The portal's own cookie saves the user from signing in again.
     if let Some(cookie) = self.memory.portal_cookie.clone() {
       self.step("Signing in");
@@ -357,6 +439,9 @@ impl<'a> SignIn<'a> {
         Err(error) if is_rejection(&error) && !self.cancel.is_cancelled() => {
           log::info!("The portal asked for a new sign-in: {error}");
           self.memory.portal_cookie = None;
+          if matches!(form, Prelogin::Saml(_)) {
+            self.keep(Kind::Web, None::<()>);
+          }
         }
         result => return Ok((credential, result?)),
       }
@@ -375,10 +460,14 @@ impl<'a> SignIn<'a> {
       let credential = self.password(address, form, rejected.take()).await?;
       self.step("Signing in");
       match discover(address, &credential, &params, &self.cancel).await {
-        Ok(config) => return Ok((credential, config)),
+        Ok(config) => {
+          self.accepted(address);
+          return Ok((credential, config));
+        }
+        Err(error) if is_rejection(&error) && self.cancel.is_cancelled() => return Err(error),
         Err(error) if is_rejection(&error) => {
-          self.memory.passwords.remove(address);
-          if attempt >= MAX_ATTEMPTS || self.cancel.is_cancelled() {
+          self.refused(address);
+          if attempt >= MAX_ATTEMPTS {
             return Err(error);
           }
           rejected = Some(rejection_text(&error));
@@ -405,16 +494,25 @@ impl<'a> SignIn<'a> {
     let mut reusable = Vec::new();
     if cookie.can_authenticate_gateway() {
       self.memory.portal_cookie = Some(cookie.clone());
+      if portal_credential.password().is_none() {
+        let portal = self.server.address.clone();
+        let cookie = cookie.clone();
+        self.keep(Kind::Web, Some(WebSession { portal, cookie }));
+      }
       reusable.push(Credential::from(&match portal_credential.password() {
         Some(password) => cookie.clone().with_password(password),
         None => cookie.clone(),
       }));
-    } else if portal_credential.password().is_some() && matches!(form, Prelogin::Standard(_)) {
+    } else if portal_credential.password().is_some()
+      && matches!(form, Prelogin::Standard(_))
+      // Otherwise it was refused here before.
+      && !self.memory.passwords.contains_key(&gateway_key(gateway))
+    {
       reusable.push(portal_credential.clone());
     }
     for credential in reusable {
       match self.login(gateway, &credential, Some(&context)).await {
-        Err(error) if is_rejection(&error) && !self.cancel.is_cancelled() => {
+        Err(error) if refused_login(&error) && !self.cancel.is_cancelled() => {
           log::info!("The gateway asked for a separate sign-in: {error}");
         }
         result => return result,
@@ -445,21 +543,24 @@ impl<'a> SignIn<'a> {
       }
       Prelogin::Standard(form) => form,
     };
-    // The portal is often at the same address, with a password of its own.
-    let key = format!("gateway {}", gateway.server());
+    let key = gateway_key(gateway);
     let mut rejected = None;
     for attempt in 1.. {
       let credential = self.password(&key, form, rejected.take()).await?;
       self.step("Signing in");
       match self.login(gateway, &credential, context).await {
-        Err(error) if is_rejection(&error) => {
-          self.memory.passwords.remove(&key);
-          if attempt >= MAX_ATTEMPTS || self.cancel.is_cancelled() {
+        Err(error) if refused_login(&error) && !self.cancel.is_cancelled() => {
+          self.refused(&key);
+          if attempt >= MAX_ATTEMPTS {
             return Err(error);
           }
           rejected = Some(rejection_text(&error));
         }
-        result => return result,
+        Err(error) => return Err(error),
+        Ok(cookie) => {
+          self.accepted(&key);
+          return Ok(cookie);
+        }
       }
     }
     unreachable!("the loop returns on the last attempt")
@@ -471,10 +572,12 @@ impl<'a> SignIn<'a> {
     credential: &Credential,
     context: Option<&GatewayLoginContext>,
   ) -> anyhow::Result<String> {
+    self.code_asked = false;
     let mut client = GatewayLoginClient::new(gateway.server(), self.params(true))?;
     loop {
       match client.login(credential, context, &self.cancel).await? {
         GatewayLogin::Mfa(message, input) => {
+          self.code_asked = true;
           let answers = self.ask(Prompt::Code { message }).await?;
           let [code] = answers.as_slice() else {
             return Err(AuthenticationCancelled.into());
@@ -486,15 +589,17 @@ impl<'a> SignIn<'a> {
           self
             .sessions
             .register_login(gateway.clone(), authentication.clone(), &client);
-          anyhow::ensure!(
-            authentication.mode() == SessionMode::Tunnel,
-            "You are on the internal network, where this gateway does not use a VPN tunnel"
-          );
+          anyhow::ensure!(authentication.mode() == SessionMode::Tunnel, InternalNetwork);
           return Ok(authentication.cookie().to_string());
         }
       }
     }
   }
+}
+
+/// The portal is often at the same address, with a password of its own.
+fn gateway_key(gateway: &Gateway) -> String {
+  format!("gateway {}", gateway.server())
 }
 
 fn entry(gateway: &Gateway) -> GatewayEntry {
@@ -663,6 +768,149 @@ mod tests {
     result.unwrap();
     assert!(matches!(prompts.as_slice(), [Prompt::Password { error: Some(_), .. }]));
     assert_eq!(memory.passwords[&mock.1].password(), "secret");
+  }
+
+  /// Like `sign_in_again`, but as after a restart: only with what was saved.
+  /// Also returns what is saved afterwards.
+  async fn sign_in_saved(server: Server, saved: Saved, answers: &[&[&str]]) -> (bool, usize, Saved) {
+    let mut now = saved.clone();
+    let mut memory = Memory::new(saved);
+    let (updates, mut received) = mpsc::unbounded_channel();
+    let answering = async {
+      let mut answers = answers.iter();
+      let mut prompts = 0;
+      while let Some(update) = received.recv().await {
+        match update {
+          Update::Prompt(_, answer) => {
+            prompts += 1;
+            if let Some(values) = answers.next() {
+              let _ = answer.send(values.iter().map(|value| value.to_string()).collect());
+            }
+          }
+          Update::Keep(kind, value) => {
+            let value = value.unwrap_or_else(|| b"null".to_vec());
+            match kind {
+              Kind::Password => {
+                now.passwords = serde_json::from_slice::<Option<_>>(&value).unwrap().unwrap_or_default()
+              }
+              Kind::Certificate => now.certificate = serde_json::from_slice(&value).unwrap(),
+              Kind::Web => now.web = serde_json::from_slice(&value).unwrap(),
+            }
+          }
+          _ => {}
+        }
+      }
+      prompts
+    };
+    let (result, prompts) = tokio::join!(
+      SignIn::new(server, &mut memory, updates, CancellationToken::new()).run(),
+      answering
+    );
+    (result.is_ok(), prompts, now)
+  }
+
+  fn saved_password(key: &str, password: &str) -> Saved {
+    Saved {
+      passwords: Passwords::from([(key.to_string(), PasswordCredential::new("alice", password))]),
+      ..Saved::default()
+    }
+  }
+
+  #[tokio::test]
+  async fn an_accepted_password_is_saved_and_not_asked_again() {
+    for options in [&[][..], &["--sso"], &["--gateway-only"]] {
+      let mock = Mock::start(options);
+      let answers: &[&[&str]] = &[&["alice", "wrong"], &["alice", "secret"]];
+      let (_, prompts, saved) = sign_in_saved(mock.server(), Saved::default(), &answers[..1]).await;
+      assert!(prompts == 2 && saved.passwords.is_empty());
+      let (ok, _, saved) = sign_in_saved(mock.server(), Saved::default(), answers).await;
+      assert!(ok);
+      assert_eq!(saved.passwords.values().next().unwrap().password(), "secret");
+      let (ok, prompts, saved) = sign_in_saved(mock.server(), saved, &[]).await;
+      assert!(ok && prompts == 0 && saved.passwords.len() == 1);
+    }
+  }
+
+  #[tokio::test]
+  async fn a_refused_password_is_forgotten_even_when_the_user_gives_up() {
+    let mock = Mock::start(&[]);
+    let old = saved_password(&mock.1, "old");
+    let (ok, prompts, saved) = sign_in_saved(mock.server(), old.clone(), &[]).await;
+    assert!(!ok && prompts == 1 && saved.passwords.is_empty());
+    let (ok, prompts, saved) = sign_in_saved(mock.server(), old, &[&["alice", "secret"]]).await;
+    assert!(ok && prompts == 1);
+    assert_eq!(saved.passwords[&mock.1].password(), "secret");
+  }
+
+  #[tokio::test]
+  async fn a_password_is_only_used_for_its_own_server() {
+    let mock = Mock::start(&[]);
+    let (ok, prompts, saved) = sign_in_saved(mock.server(), saved_password("other.example", "secret"), &[]).await;
+    assert!(!ok && prompts == 1 && saved.passwords.len() == 1);
+  }
+
+  #[tokio::test]
+  async fn a_password_stays_when_the_server_is_away_or_the_code_was_wrong() {
+    let address = {
+      let mock = Mock::start(&[]);
+      mock.1.clone()
+    };
+    let server = Server {
+      address: address.clone(),
+      trust_certificate: true,
+      ..Server::default()
+    };
+    let (ok, prompts, saved) = sign_in_saved(server, saved_password(&address, "secret"), &[]).await;
+    assert!(!ok && prompts == 0 && saved.passwords.len() == 1);
+
+    let mock = Mock::start(&["--mfa"]);
+    let server = Server {
+      mode: Mode::Gateway,
+      ..mock.server()
+    };
+    let saved = saved_password(&format!("gateway {}", mock.1), "secret");
+    let (ok, prompts, saved) = sign_in_saved(server.clone(), saved, &[&["000000"]]).await;
+    assert!(!ok && prompts == 2 && saved.passwords.len() == 1);
+    let (ok, prompts, _) = sign_in_saved(server, saved, &[&["123456"]]).await;
+    assert!(ok && prompts == 1);
+  }
+
+  #[tokio::test]
+  async fn a_saved_web_sign_in_lasts_until_the_portal_refuses_it() {
+    let mock = Mock::start(&["--saml"]);
+    let session = |cookie| Saved {
+      web: Some(WebSession {
+        portal: mock.1.clone(),
+        cookie: AuthCookieCredential::new("alice", cookie, "empty"),
+      }),
+      ..Saved::default()
+    };
+    let (ok, prompts, saved) = sign_in_saved(mock.server(), session("mock-cookie"), &[]).await;
+    assert!(ok && prompts == 0 && saved.web.is_some());
+    // The sign-in window can't open here, so this fails after forgetting it.
+    let (ok, _, saved) = sign_in_saved(mock.server(), session("expired"), &[]).await;
+    assert!(!ok && saved.web.is_none());
+  }
+
+  #[tokio::test]
+  async fn a_certificate_password_is_saved() {
+    let authority = identity("root.pem", None).path;
+    let mock = Mock::start(&["--client-ca", &authority]);
+    let server = Server {
+      certificate: Some(identity("modern.p12", None)),
+      ..mock.server()
+    };
+    let login: &[&str] = &["alice", "secret"];
+    let (ok, _, saved) = sign_in_saved(server.clone(), Saved::default(), &[&["fixture-password"], login]).await;
+    assert!(ok && saved.certificate.as_deref() == Some("fixture-password"));
+    let (ok, prompts, saved) = sign_in_saved(server.clone(), saved, &[]).await;
+    assert!(ok && prompts == 0);
+    let changed = Saved {
+      certificate: Some("old".into()),
+      ..saved
+    };
+    let (ok, prompts, saved) = sign_in_saved(server, changed, &[]).await;
+    assert!(!ok && prompts == 1 && saved.certificate.is_none());
   }
 
   fn identity(certificate: &str, key: Option<&str>) -> CertificateFile {

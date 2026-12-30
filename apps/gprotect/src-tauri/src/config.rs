@@ -1,9 +1,11 @@
-//! Saved servers and options. Passwords and session cookies are never saved.
-use std::{io::Write, path::Path};
+//! Saved servers and options. Never what signs in: see `vault`.
+use std::{collections::BTreeSet, io::Write, path::Path};
 
 use anyhow::Context;
 use gpapi::utils::normalize_server;
 use serde::{Deserialize, Serialize};
+
+use crate::vault::Kind;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,7 +22,7 @@ pub struct GatewayEntry {
   pub address: String,
 }
 
-/// Where a client certificate is. Its password is never saved.
+/// Where a client certificate is.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CertificateFile {
@@ -51,6 +53,10 @@ pub struct Server {
   /// Sign in with the user's own browser when the server allows it.
   pub browser: bool,
   pub certificate: Option<CertificateFile>,
+  /// Don't remember the sign-in.
+  pub ask_sign_in: bool,
+  /// What the system's password store has for this profile.
+  pub saved: BTreeSet<Kind>,
 }
 
 impl Server {
@@ -157,6 +163,7 @@ impl Config {
       server.gateways.clear();
       server.gateway = None;
       server.trust_certificate = false;
+      server.saved.clear();
     }
     server.name = details.name.trim().to_string();
     server.address = address;
@@ -274,10 +281,13 @@ mod tests {
     server.trust_certificate = true;
     server.gateway = Some("gw".into());
     server.username = "alice".into();
+    server.saved.insert(Kind::Password);
     config.save_profile(Some(id), details("Office", "a.example")).unwrap();
     assert!(config.servers[0].trust_certificate && config.servers[0].gateway.is_some());
+    assert!(!config.servers[0].saved.is_empty());
     config.save_profile(Some(id), details("Office", "b.example")).unwrap();
     assert!(!config.servers[0].trust_certificate && config.servers[0].gateway.is_none());
+    assert!(config.servers[0].saved.is_empty());
     assert_eq!(config.servers[0].username, "alice");
   }
 
@@ -297,6 +307,7 @@ mod tests {
     .unwrap();
     let mut old = Config::load(&path);
     assert!(old.auto_reconnect && !old.connect_at_start && old.servers[0].hip);
+    assert!(!old.servers[0].ask_sign_in && old.servers[0].saved.is_empty());
     assert_eq!(old.servers.iter().map(|server| server.id).collect::<Vec<_>>(), [1, 2]);
     assert_eq!(old.current().unwrap().label(), "a");
     assert_eq!(old.find(2).unwrap().username, "alice");
