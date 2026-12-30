@@ -68,40 +68,17 @@ if ! jq -e --arg commit "${commit:0:7}" '.data.commit | tostring | contains($com
   echo "Codemagic built another commit than $commit" >&2
   exit 1
 fi
-mkdir -p "$output"
-# Print "file name, address" for each disk image in a list of artifacts.
-images() {
-  jq -r '.[]? | (.short_lived_download_url // .url // empty) as $url |
-    [.name // "", ($url | split("?")[0])] | map(split("/") | last | select(endswith(".dmg")))[0] // empty |
-    [., $url] | @tsv'
-}
-found=$(jq -c '.data.artifacts' <<<"$state" | images)
-if [ -z "$found" ]; then
-  # The older API lists them as well.
-  old=$(call "${CODEMAGIC_OLD_API:-https://api.codemagic.io}/builds/$build" || true)
-  found=$(jq -c '.build.artefacts' <<<"$old" | images)
-fi
-if [ -z "$found" ]; then
-  echo "Codemagic lists no disk image. Artifacts in the new and the old API, without addresses:" >&2
-  jq -c '.data.artifacts | if type == "array" then map(del(.. | strings | select(test("://")))) else . end' <<<"$state" >&2 || true
-  jq -c '.build.artefacts | if type == "array" then map(del(.. | strings | select(test("://")))) else . end' <<<"$old" >&2 || true
+# Codemagic puts the disk image in a zip file.
+IFS=$'\t' read -r file url < <(jq -r '.data.artifacts[]? | select(.name | endswith("_artifacts.zip")) |
+  [.name, .short_lived_download_url] | @tsv' <<<"$state") || {
+  echo "Codemagic has no zip file of artifacts, only: $(jq -c '[.data.artifacts[]?.name]' <<<"$state")" >&2
   exit 1
-fi
-while IFS=$'\t' read -r file url; do
-  [ -z "${GITHUB_ACTIONS:-}" ] || echo "::add-mask::$url"
-  # Only Codemagic itself gets the token, not a storage server it points to.
-  case "$url" in
-    https://api.codemagic.io/* | https://codemagic.io/*) next=$(call --max-time 600 --output "$output/$file" --write-out '%{redirect_url}' "$url") ;;
-    *) next=$url ;;
-  esac
-  if [ -n "$next" ]; then
-    [ -z "${GITHUB_ACTIONS:-}" ] || echo "::add-mask::$next"
-    curl --silent --show-error --fail --location --retry 3 --output "$output/$file" "$next"
-  fi
-  # A disk image ends with a block that starts with "koly".
-  if [ "$(tail -c 512 "$output/$file" | head -c 4 | tr -d '\0')" != koly ]; then
-    echo "$file is not a disk image" >&2
-    exit 1
-  fi
-  echo "Downloaded $file"
-done <<<"$found"
+}
+[ -z "${GITHUB_ACTIONS:-}" ] || echo "::add-mask::$url"
+zip=$(mktemp)
+curl --silent --show-error --fail --location --retry 3 --output "$zip" "$url"
+echo "$file has:"
+unzip -Z1 "$zip"
+mkdir -p "$output"
+unzip -q -j "$zip" '*.dmg' -d "$output"
+rm "$zip"
