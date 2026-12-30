@@ -2,7 +2,13 @@ name: GProtect app
 
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Release this version (main branch only)
+        type: boolean
+        default: false
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - .github/workflows/gprotect.yaml
       - apps/gprotect/**
@@ -29,7 +35,7 @@ env:
   TAURI_CLI: "@tauri-apps/cli@2.12.6"
 
 jobs:
-  # A tag for files that a pull request already built is published from that build.
+  # A release of files that a pull request already built uses that build.
   find-build:
     runs-on: ubuntu-latest
     permissions:
@@ -38,12 +44,12 @@ jobs:
     outputs:
       run: ${{ steps.find.outputs.run }}
     steps:
-      - if: github.ref_type == 'tag'
+      - if: github.ref_type == 'tag' || inputs.release
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - id: find
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || inputs.release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -54,7 +60,7 @@ jobs:
             [ "$(git rev-parse "$commit^{tree}")" = "$(git rev-parse 'HEAD^{tree}')" ] || continue
             # A system's installers are only there if its tests and build passed.
             built=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '[.artifacts[] | select(.expired | not) | .name] | unique | length')
-            if [ "$built" -eq 4 ]; then
+            if [ "$built" -eq 5 ]; then
               echo "Using the installers from run $run"
               echo "run=$run" >> "$GITHUB_OUTPUT"
               break
@@ -112,12 +118,14 @@ jobs:
           if-no-files-found: error
 
   # Codemagic builds the Mac app, because GitHub is often short of Mac machines.
-  # Its free minutes are limited, so an earlier app made from the same files is reused.
+  # Its free minutes are limited, so an earlier app made from the same files is
+  # reused, and a draft pull request gets no Mac app until it is marked as ready.
   macos:
     needs: find-build
     if: >-
       needs.find-build.outputs.run == '' &&
-      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      (github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft))
     runs-on: ubuntu-latest
     timeout-minutes: 110
     permissions:
@@ -199,7 +207,21 @@ jobs:
   windows:
     needs: find-build
     if: needs.find-build.outputs.run == ''
-    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            arch: x64
+            msystem: UCRT64
+            packages: mingw-w64-ucrt-x86_64
+            compiler: gcc
+          - runner: windows-11-arm
+            arch: arm64
+            msystem: CLANGARM64
+            packages: mingw-w64-clang-aarch64
+            compiler: clang
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6
@@ -223,19 +245,19 @@ jobs:
         id: msys2
         if: steps.openconnect.outputs.cache-hit != 'true'
         with:
-          msystem: UCRT64
+          msystem: ${{ matrix.msystem }}
           update: true
           install: >-
             base-devel autoconf automake libtool gettext git
-            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-gnutls
-            mingw-w64-ucrt-x86_64-libxml2 mingw-w64-ucrt-x86_64-lz4
+            ${{ matrix.packages }}-${{ matrix.compiler }} ${{ matrix.packages }}-pkgconf ${{ matrix.packages }}-gnutls
+            ${{ matrix.packages }}-libxml2 ${{ matrix.packages }}-lz4
       - name: Build OpenConnect
         if: steps.openconnect.outputs.cache-hit != 'true'
         shell: pwsh
         env:
           MSYS_ROOT: ${{ steps.msys2.outputs.msys2-location }}
         run: |
-          ./scripts/build-openconnect-windows.ps1 -MsysRoot $env:MSYS_ROOT -MsysSubsystem ucrt64 -Prefix "$env:RUNNER_TEMP\openconnect" -TunnelType GProtect
+          ./scripts/build-openconnect-windows.ps1 -MsysRoot $env:MSYS_ROOT -MsysSubsystem ('${{ matrix.msystem }}'.ToLower()) -Prefix "$env:RUNNER_TEMP\openconnect" -TunnelType GProtect
       - name: Use OpenConnect
         shell: pwsh
         run: |
@@ -248,7 +270,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           cargo build --locked --release -p gprotect-tunnel -p gpauth
           if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
-          ./apps/gprotect/packaging/windows/collect.ps1 -OpenConnect $env:OPENCONNECT_WINDOWS_PREFIX
+          ./apps/gprotect/packaging/windows/collect.ps1 -OpenConnect $env:OPENCONNECT_WINDOWS_PREFIX -Architecture ${{ matrix.arch }}
       - name: Test
         shell: pwsh
         run: cargo test --locked --release -p gprotect -p gprotect-tunnel -p gprotect-ipc
@@ -259,13 +281,13 @@ jobs:
           npx --yes "$TAURI_CLI" build --bundles nsis
       - uses: actions/upload-artifact@v7
         with:
-          name: gprotect-windows-x64
+          name: gprotect-windows-${{ matrix.arch }}
           path: target/release/bundle/nsis/*.exe
           if-no-files-found: error
 
   release:
     needs: [find-build, linux, macos, windows]
-    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.find-build.result == 'success' }}
+    if: ${{ !cancelled() && (github.ref_type == 'tag' || (inputs.release && github.ref == 'refs/heads/main')) && needs.find-build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -284,15 +306,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=${GITHUB_REF_NAME#v}
-          grep -qx "version = \"$version\"" apps/gprotect/src-tauri/Cargo.toml
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' apps/gprotect/src-tauri/Cargo.toml)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "$GITHUB_REF_NAME" = "v$version" ]
+          elif git ls-remote --exit-code --tags origin "refs/tags/v$version"; then
+            echo "::error::Version $version was released already. Set a new version first."
+            exit 1
+          fi
           awk -v heading="## $version" '$0 == heading { found = 1; next } /^## / { found = 0 } found' \
             CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md
           cd artifacts
           # Installed copies look for these names when they update.
-          for ending in _x64-setup.exe _arm64.dmg _amd64.deb _arm64.deb .x86_64.rpm .aarch64.rpm; do
+          for ending in _x64-setup.exe _arm64-setup.exe _arm64.dmg _amd64.deb _arm64.deb .x86_64.rpm .aarch64.rpm; do
             ls -- *"$version"*"$ending"
           done
           sha256sum -- * > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "GProtect $version" --notes-file ../notes.md -- *
+          # Creates the tag too, unless a pushed tag started this.
+          gh release create "v$version" --target "$GITHUB_SHA" --title "GProtect $version" --notes-file ../notes.md -- *
