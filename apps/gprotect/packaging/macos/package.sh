@@ -19,6 +19,16 @@ if otool -L "$tunnel" "$contents"/Helpers/gpauth "$contents"/MacOS/* "$contents"
   exit 1
 fi
 
+# Everything inside must run on the oldest macOS the app says it supports.
+oldest=$(/usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' "$contents/Info.plist")
+for binary in "$contents"/Helpers/* "$contents"/MacOS/* "$contents"/Frameworks/*.dylib; do
+  needs=$(xcrun vtool -show-build "$binary" | awk '$1 == "minos" || $1 == "version" { print $2; exit }')
+  if [ "$(printf '%s\n' "$oldest" "$needs" | sort -V | tail -1)" != "$oldest" ]; then
+    echo "$binary needs macOS $needs, but the app supports $oldest" >&2
+    exit 1
+  fi
+done
+
 # Ad-hoc signatures: enough to run on Apple silicon, not to satisfy Gatekeeper.
 codesign --force --sign - "$contents"/Frameworks/*.dylib "$contents"/Helpers/*
 codesign --force --sign - "$app"
