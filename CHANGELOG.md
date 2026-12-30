@@ -15,7 +15,7 @@
 
 ### Known limits
 
-- The new features have been tested only on Linux, with a test server. On Windows and Mac they are built automatically but haven't been tried yet.
+- The features new in this version have been tested only on Linux, with a test server. Earlier versions have been tested on real Windows and Mac computers, but these features haven't been tried there yet.
 - Client certificates on smart cards, or in the Windows or Mac certificate store, aren't supported yet.
 - The installers aren't signed, so Windows and macOS show a warning the first time. The README explains how to continue.
 - There is no version for Intel Macs.
@@ -28,7 +28,7 @@
 
 ### Known limits
 
-- Connecting has been tested only with a test server, on Linux. The Mac app has been tried on a real Mac. The Windows installers are built and tested automatically, but nobody has tried them on a real PC yet.
+- Connecting has been tested only with a test server, on Linux. After this release, the app was also reported working on real Windows and Mac computers.
 - The installers aren't signed, so Windows and macOS show a warning the first time. The README explains how to continue.
 - There is no version for Intel Macs.
 - Client certificates, and security keys that need your own browser, aren't supported yet.
