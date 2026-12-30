@@ -44,6 +44,18 @@ while :; do
 done
 trap - INT TERM
 if [ "$status" != finished ]; then
+  # Show why, so nobody has to look it up in Codemagic. The marker keeps
+  # GitHub from reading commands in the log.
+  marker=$(openssl rand -hex 16)
+  echo "::stop-commands::$marker"
+  actions=$(call "$api/builds/$build/actions" || true)
+  jq -r '.data[]? | select(.status == "failed") | [.id, .name] | @tsv' <<<"$actions" |
+    while IFS=$'\t' read -r id step; do
+      echo "--- $step"
+      call "$api/builds/$build/actions/$id/log?max_bytes=65536" |
+        jq -r '.data | if type == "object" then (.log // .content // .text // .) else . end' || true
+    done || jq -c . <<<"$actions" || true
+  echo "::$marker::"
   echo "The Codemagic build ended as: $status" >&2
   exit 1
 fi
