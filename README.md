@@ -1,0 +1,117 @@
+<p align="center">
+  <img alt="" src="apps/gprotect/src-tauri/icons/128x128@2x.png" width="96">
+</p>
+
+<h1 align="center">GProtect</h1>
+
+<p align="center">
+  A simple, free GlobalProtect VPN app for Windows, macOS and Linux.
+</p>
+
+<p align="center">
+  <a href="#download">Download</a> ·
+  <a href="#connect">Connect</a> ·
+  <a href="#options">Options</a> ·
+  <a href="#troubleshooting">Troubleshooting</a> ·
+  <a href="apps/gprotect/CHANGELOG.md">What’s new</a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/gprotect-showcase-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/gprotect-showcase-light.png">
+    <img alt="Two GProtect windows: ready to connect to vpn.example.com, and connected with the time, VPN address and data used" src="docs/images/gprotect-showcase-light.png" width="640">
+  </picture>
+</p>
+
+Type your VPN address, sign in, and you’re connected. GProtect works with company and school VPNs that use Palo Alto Networks GlobalProtect.
+
+## Features
+
+- **Works with your usual sign-in:** a password, a verification code, or your organization’s web sign-in page.
+- **Picks the best gateway for you,** or lets you choose one.
+- **Remembers your servers and username.** It never saves your password.
+- **Stays out of the way** in the system tray or menu bar while you’re connected.
+- **Restores your network settings** when you disconnect.
+- **Follows your system’s light or dark theme.**
+
+## Download
+
+| Your computer | Download |
+| --- | --- |
+| Windows 10 or 11 (64-bit) | [Installer (.exe)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect_1.1.1_x64-setup.exe) |
+| Mac with Apple silicon, macOS 15 or later | [Disk image (.dmg)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect_1.1.1_arm64.dmg) |
+| Ubuntu 22.04 or later, Debian 12 or later | [Intel/AMD (.deb)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect_1.1.1_amd64.deb) · [ARM (.deb)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect_1.1.1_arm64.deb) |
+| Fedora | [Intel/AMD (.rpm)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect-1.1.1-1.x86_64.rpm) · [ARM (.rpm)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect-1.1.1-1.aarch64.rpm) |
+
+Every version is on the [releases page](https://github.com/nooblk-98/GProtect/releases).
+
+### Windows
+
+Open the installer. The app isn’t code-signed yet, so Windows may show a blue warning. Choose **More info**, then **Run anyway**.
+
+### Mac
+
+1. Open the disk image and drag GProtect into **Applications**.
+2. Open GProtect. macOS blocks it the first time because the app isn’t notarized by Apple yet.
+3. Go to **System Settings > Privacy & Security**, scroll down, and choose **Open Anyway**.
+
+### Linux
+
+Run the line for your system in the folder you downloaded to:
+
+```sh
+sudo apt install ./GProtect_1.1.1_*.deb   # Ubuntu, Debian
+sudo dnf install ./GProtect-1.1.1-*.rpm   # Fedora
+```
+
+## Connect
+
+1. Open GProtect and type the VPN address your organization gave you, such as `vpn.example.com`. Leave **Portal** selected unless you were told to use a gateway.
+2. Choose **Connect** and sign in.
+3. Your computer asks for administrator permission, because a VPN changes network settings. Approve it.
+
+The shield turns green when you’re connected. You can close the window and the VPN stays on. Open it again from the tray or menu bar icon, and choose **Disconnect** when you’re done.
+
+## Options
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/gprotect-details-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/gprotect-details-light.png">
+    <img alt="The GProtect sign-in form, and the menu with options for the current server" src="docs/images/gprotect-details-light.png" width="640">
+  </picture>
+</p>
+
+- **Gateway:** after your first sign-in, choose one under the status, or leave **Best gateway**.
+- **Saved servers:** use the arrow in the address box to switch between them.
+- **Send host report (HIP):** in the **•••** menu. Some organizations need this report about your computer before they allow access.
+- **Accept any certificate:** in the **•••** menu. Turns off certificate checks for that server, so leave it off unless your VPN administrator says otherwise.
+
+## Troubleshooting
+
+**“Can’t verify this server”**
+Check the address first. Use the server’s name instead of an IP address if you have one. Choose **Connect anyway** only if your VPN administrator says to expect this message.
+
+**The server doesn’t accept my sign-in**
+Check your username and password, and try again. If your organization uses codes, wait for a new one.
+
+**I’m connected but can’t reach some sites or apps**
+Turn on **Send host report (HIP)** in the **•••** menu and reconnect. If that doesn’t help, ask your VPN administrator whether your account has access.
+
+**It still doesn’t work**
+Choose **Open log** in the **•••** menu. The log shows what happened during the last connection and is useful to your VPN administrator. Look through it before you share it, because it can include server addresses and your username.
+
+## Not available yet
+
+- Sign-in with a client certificate, or with a security key that needs your own browser
+- Windows on ARM and Intel Macs
+- Automatic updates
+
+## About
+
+GProtect is free and open source under the [GPL-3.0 license](LICENSE). It is an independent project and is not affiliated with or endorsed by Palo Alto Networks, Inc.
+
+It is built on [GlobalProtect-openconnect](https://github.com/yuezk/GlobalProtect-openconnect) and [OpenConnect](https://www.infradead.org/openconnect/). GProtect is not GP Connect, the commercial app from the GlobalProtect-openconnect project. The guide to that app and the `gpclient` command line is [here](docs/gpclient.md).
+
+Want to build or change GProtect? See the [developer guide](apps/gprotect/README.md).

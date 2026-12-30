@@ -1,4 +1,6 @@
-# GlobalProtect-openconnect
+# The upstream project: gpclient and GP Connect
+
+GProtect is built on [yuezk/GlobalProtect-openconnect](https://github.com/yuezk/GlobalProtect-openconnect). This is that project's own guide to its command-line client, `gpclient`, and its commercial desktop app, GP Connect. For GProtect, see the [main README](../README.md).
 
 **GP Connect** is a GlobalProtect VPN client built on OpenConnect. The desktop app runs on Windows, macOS, Linux, FreeBSD, and OpenBSD. The command-line client is `gpclient`.
 
@@ -12,17 +14,13 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/gp-connect-showcase-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/gp-connect-showcase-light.png">
-    <img alt="GP Connect Desktop" src="docs/images/gp-connect-showcase-light.png" width="640">
+    <source media="(prefers-color-scheme: dark)" srcset="images/gp-connect-showcase-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="images/gp-connect-showcase-light.png">
+    <img alt="GP Connect Desktop" src="images/gp-connect-showcase-light.png" width="640">
   </picture>
 </p>
 
 GP Connect is an independent project. It is not affiliated with or endorsed by Palo Alto Networks, Inc.
-
-## GProtect desktop app
-
-This repository also contains [GProtect](apps/gprotect/README.md), a small, free and open-source window for the same VPN engine on Windows, macOS and Linux. It is separate from GP Connect, the commercial desktop app described below.
 
 ## Features
 
@@ -242,7 +240,7 @@ Open the printed URL in a browser that can reach the remote host. After signing 
 ## Troubleshooting
 
 - **Blank Linux window.** Quit GP Connect and run `gpclient launch-gui --interface tauri`. To switch back, quit and rerun with `--interface nsh`.
-- **Reporting a problem.** Run `gpclient diagnostics` and include the relevant output in your issue. See the [diagnostics guide](docs/diagnostics.md) for details.
+- **Reporting a problem.** Run `gpclient diagnostics` and include the relevant output in your issue. See the [diagnostics guide](diagnostics.md) for details.
 
 ## Building from Source
 
@@ -253,7 +251,7 @@ Open the printed URL in a browser that can reach the remote host. After signing 
 - Libraries: `gmp`, `gnutls`, `nettle`, `libxml2`, `zlib`, `lz4`, `p11-kit`, `libsecret`, and `webkit2gtk-4.1` for the embedded sign-in window and download helper. Native Shell also requires GTK 4.14 or later.
 - Polkit (`pkexec`) for privileged tunnel setup
 
-For BSD build requirements, see [Building from Source on FreeBSD and OpenBSD](docs/bsd-source-build.md).
+For BSD build requirements, see [Building from Source on FreeBSD and OpenBSD](bsd-source-build.md).
 
 ### Build Steps
 
@@ -284,16 +282,16 @@ sudo make install
 
 | Component | Type | License |
 |-----------|------|---------|
-| [gpapi](./crates/gpapi) | Crate | [MIT](./crates/gpapi/LICENSE) |
-| [openconnect](./crates/openconnect) | Rust wrapper crate | [MIT](./crates/openconnect/LICENSE) |
-| [upstream OpenConnect](./crates/openconnect/deps/openconnect) | C library | [LGPL-2.1](./crates/openconnect/deps/openconnect/COPYING.LGPL) |
-| [common](./crates/common) | Crate | [MIT](./crates/common/LICENSE) |
-| [browser-launcher](./crates/browser-launcher) | Crate | [MIT](./crates/browser-launcher/LICENSE) |
-| [auth](./crates/auth) | Crate | [GPL-3.0](./crates/auth/LICENSE) |
-| [gpservice](./apps/gpservice) | Application | [GPL-3.0](./apps/gpservice/LICENSE) |
-| [gpclient](./apps/gpclient) | Application | [GPL-3.0](./apps/gpclient/LICENSE) |
-| [gpauth](./apps/gpauth) | Application | [GPL-3.0](./apps/gpauth/LICENSE) |
-| [gpgui-helper](./apps/gpgui-helper) | Application | [GPL-3.0](./apps/gpgui-helper/LICENSE) |
+| [gpapi](../crates/gpapi) | Crate | [MIT](../crates/gpapi/LICENSE) |
+| [openconnect](../crates/openconnect) | Rust wrapper crate | [MIT](../crates/openconnect/LICENSE) |
+| [upstream OpenConnect](../crates/openconnect/deps/openconnect) | C library | [LGPL-2.1](../crates/openconnect/deps/openconnect/COPYING.LGPL) |
+| [common](../crates/common) | Crate | [MIT](../crates/common/LICENSE) |
+| [browser-launcher](../crates/browser-launcher) | Crate | [MIT](../crates/browser-launcher/LICENSE) |
+| [auth](../crates/auth) | Crate | [GPL-3.0](../crates/auth/LICENSE) |
+| [gpservice](../apps/gpservice) | Application | [GPL-3.0](../apps/gpservice/LICENSE) |
+| [gpclient](../apps/gpclient) | Application | [GPL-3.0](../apps/gpclient/LICENSE) |
+| [gpauth](../apps/gpauth) | Application | [GPL-3.0](../apps/gpauth/LICENSE) |
+| [gpgui-helper](../apps/gpgui-helper) | Application | [GPL-3.0](../apps/gpgui-helper/LICENSE) |
 
 ## Acknowledgments
 

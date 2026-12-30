@@ -2501,7 +2501,7 @@ dependencies = [
 
 [[package]]
 name = "gprotect"
-version = "0.1.0"
+version = "1.1.1"
 dependencies = [
  "anyhow",
  "env_logger",
