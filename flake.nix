@@ -193,7 +193,8 @@
             lz4
             gnutls
             p11-kit
-            nettle
+            # The prebuilt programs need nettle 3. Newer nixpkgs default to nettle 4.
+            (pkgs.nettle_3 or pkgs.nettle)
             gmp
           ]
           ++ lib.optionals stdenv.isLinux [
