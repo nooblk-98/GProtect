@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=GProtect sign-in
+Comment=Hands the result of a browser sign-in back to GProtect
+Exec=/usr/lib/gprotect/gpauth auth-callback %u
+Icon=gprotect
+NoDisplay=true
+StartupNotify=false
+MimeType=x-scheme-handler/globalprotectcallback;

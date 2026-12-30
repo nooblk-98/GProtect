@@ -2,26 +2,40 @@
 use std::{
   path::PathBuf,
   sync::{Arc, Mutex},
-  time::{Duration, SystemTime, UNIX_EPOCH},
+  time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::Context;
-use gpapi::error::{PortalError, ServerTlsErrorKind};
-use gprotect_ipc::{FromHelper, ToHelper, TunnelInfo, TunnelRequest};
+use gpapi::{
+  auth::AuthenticationCancelled,
+  error::{PortalError, ServerTlsErrorKind},
+  utils::base64,
+};
+use gprotect_ipc::{ClientIdentity, FromHelper, ToHelper, TunnelInfo, TunnelRequest};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
+use tauri_plugin_autostart::ManagerExt;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
   config::{Config, GatewayEntry, Mode, Server},
   helper::Helper,
-  sign_in::{Prompt, SignIn, Update, is_cancelled},
+  sign_in::{Memory, Prompt, SignIn, SignedIn, Update, is_cancelled, is_rejection},
   update::{self, UpdateState},
 };
 
 /// Time for the helper to log out and restore the network settings.
 const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Pauses between attempts to sign in again. The last one repeats.
+const RETRY_DELAYS: [u64; 5] = [2, 5, 10, 20, 30];
+
+/// Attempts that fail although the server can be reached.
+const MAX_FAILURES: usize = 3;
+
+/// A tunnel that ends sooner than this counts as a failed attempt.
+const STABLE_AFTER: Duration = Duration::from_secs(60);
 
 const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 
@@ -42,6 +56,17 @@ pub struct Failure {
   pub message: String,
   /// The server's certificate could not be verified; the user may accept it.
   pub untrusted: bool,
+  /// The server wants a client certificate and none was chosen.
+  pub needs_certificate: bool,
+}
+
+/// How a tunnel ended.
+enum End {
+  /// The user disconnected.
+  Closed,
+  /// It was open, so a new session may help.
+  Lost(String),
+  Failed(String),
 }
 
 /// Everything the window shows. The window renders it and keeps no state of
@@ -60,6 +85,10 @@ pub struct View {
   pub received: u64,
   pub sent: u64,
   pub servers: Vec<Server>,
+  pub auto_reconnect: bool,
+  pub connect_at_start: bool,
+  /// Whether the app starts with the computer.
+  pub autostart: bool,
   pub version: &'static str,
   pub update: UpdateState,
 }
@@ -85,11 +114,15 @@ pub struct App {
 impl App {
   pub fn new(handle: AppHandle, config_path: PathBuf, runtime_directory: PathBuf) -> Self {
     let config = Config::load(&config_path);
-    let view = View {
-      servers: config.servers.clone(),
+    let mut view = View {
+      autostart: handle.autolaunch().is_enabled().unwrap_or_else(|error| {
+        log::warn!("Could not read the startup setting: {error}");
+        false
+      }),
       version: env!("CARGO_PKG_VERSION"),
       ..View::default()
     };
+    view.show_config(&config);
     Self {
       inner: Arc::new(Mutex::new(Inner {
         config,
@@ -136,13 +169,45 @@ impl App {
       if let Err(error) = inner.config.save(&self.config_path) {
         log::warn!("Could not save the settings: {error:#}");
       }
-      inner.view.servers = inner.config.servers.clone();
-      inner.view.clone()
+      let Inner { config, view, .. } = &mut *inner;
+      view.show_config(config);
+      view.clone()
     };
     self.publish(view);
   }
 
+  pub fn set_autostart(&self, enabled: bool) -> anyhow::Result<()> {
+    let manager = self.handle.autolaunch();
+    let result = if enabled { manager.enable() } else { manager.disable() };
+    let autostart = manager.is_enabled().unwrap_or(false);
+    self.update(|view| view.autostart = autostart);
+    result.context("Could not change what starts with the computer")
+  }
+
+  /// Runs once, when the app starts. `background` means that the computer
+  /// started it. Returns whether the window should be shown.
+  pub fn started(&self, background: bool) -> bool {
+    let config = self.inner.lock().unwrap().config.clone();
+    if config.updating {
+      self.configure(|config| config.updating = false);
+      return true;
+    }
+    if background
+      && config.connect_at_start
+      && let Some(server) = config.servers.first()
+    {
+      // The network may not be up yet.
+      self.start(&server.address, server.mode, true);
+    }
+    !background
+  }
+
   pub fn connect(&self, address: &str, mode: Mode) {
+    self.start(address, mode, false);
+  }
+
+  /// `patient` waits for the network instead of failing without it.
+  fn start(&self, address: &str, mode: Mode, patient: bool) {
     let cancel = CancellationToken::new();
     {
       let mut inner = self.inner.lock().unwrap();
@@ -161,24 +226,22 @@ impl App {
 
     let app = self.clone();
     tauri::async_runtime::spawn(async move {
-      let address = server.address.clone();
-      let result = app.session(server, cancel).await;
+      let (address, has_certificate) = (server.address.clone(), server.certificate.is_some());
+      let result = app.session(server, cancel, patient).await;
       app.inner.lock().unwrap().answer = None;
       app.update(|view| {
-        *view = View {
-          servers: std::mem::take(&mut view.servers),
-          version: view.version,
-          update: std::mem::take(&mut view.update),
-          error: match result {
-            Err(error) if !is_cancelled(&error) => {
-              log::error!("Connection to {address} failed: {error:#}");
-              Some(failure(&error))
-            }
-            _ => None,
-          },
-          ..View::default()
+        view.reset(Status::Disconnected);
+        view.error = match result {
+          Err(error) if !is_cancelled(&error) => {
+            log::error!("Connection to {address} failed: {error:#}");
+            Some(failure(&error, has_certificate))
+          }
+          _ => None,
         };
       });
+      if app.view().error.is_some() {
+        crate::show_window(&app.handle);
+      }
     });
   }
 
@@ -292,16 +355,107 @@ impl App {
       self.handle.exit(0);
     } else {
       drop(directory);
+      // The app gets the same arguments again, also those for starting hidden.
+      self.configure(|config| config.updating = true);
       self.handle.request_restart();
     }
     Ok(())
   }
 
-  async fn session(&self, server: Server, cancel: CancellationToken) -> anyhow::Result<()> {
-    let hip = server.hip;
+  /// Signs in and keeps the tunnel open until the user disconnects.
+  async fn session(&self, server: Server, cancel: CancellationToken, patient: bool) -> anyhow::Result<()> {
+    let mut memory = Memory::default();
+    let mut helper = None;
+    let mut retrying = patient;
+    let mut failures = 0;
+    let mut attempt = 0;
+    loop {
+      let error = match self.attempt(&server, &mut memory, &mut helper, &cancel).await {
+        Ok((End::Closed, _)) => return Ok(()),
+        Ok((End::Lost(message), lasted)) => {
+          if !self.inner.lock().unwrap().config.auto_reconnect {
+            anyhow::bail!(message);
+          }
+          retrying = true;
+          if lasted >= STABLE_AFTER {
+            (failures, attempt) = (0, 0);
+          }
+          self.update(|view| view.reset(Status::Reconnecting));
+          failures += 1;
+          anyhow::anyhow!(message)
+        }
+        Ok((End::Failed(message), _)) => {
+          failures += 1;
+          anyhow::anyhow!(message)
+        }
+        Err(error) if is_cancelled(&error) => return Err(error),
+        Err(error) => {
+          if !is_offline(&error) {
+            // Repeating this would ask the user for the same things again.
+            failures = if memory.asked { MAX_FAILURES } else { failures + 1 };
+          }
+          error
+        }
+      };
+      if !retrying || failures >= MAX_FAILURES {
+        return Err(error);
+      }
+      let delay = RETRY_DELAYS[attempt.min(RETRY_DELAYS.len() - 1)];
+      attempt += 1;
+      log::info!("Trying again in {delay} seconds: {error:#}");
+      if is_offline(&error) {
+        self.update(|view| view.step = "Waiting for the network".into());
+      }
+      tokio::select! {
+        biased;
+        _ = cancel.cancelled() => return Err(AuthenticationCancelled.into()),
+        _ = tokio::time::sleep(Duration::from_secs(delay)) => {}
+      }
+    }
+  }
+
+  /// One sign-in and its tunnel. Returns how the tunnel ended and how long it was open.
+  async fn attempt(
+    &self,
+    server: &Server,
+    memory: &mut Memory,
+    helper: &mut Option<Helper>,
+    cancel: &CancellationToken,
+  ) -> anyhow::Result<(End, Duration)> {
+    let signed_in = self.sign_in(server.clone(), memory, cancel).await?;
+    let persistent = self.inner.lock().unwrap().config.auto_reconnect;
+    if !persistent {
+      *memory = Memory::default();
+    }
+    let gateway = signed_in.gateway;
+    self.update(|view| view.gateway = Some(gateway.clone()));
+    let request = ToHelper::Start(TunnelRequest {
+      gateway: gateway.address,
+      cookie: signed_in.cookie,
+      host_id: signed_in.host_id,
+      hip: server.hip,
+      persistent,
+      identity: signed_in.identity.map(|identity| ClientIdentity {
+        certificate: base64::encode(identity.certificate_data()),
+        key: identity.key_data().map(base64::encode),
+        password: identity.key_password().map(str::to_string),
+      }),
+    });
+    if let Err(error) = self.request_tunnel(helper, &request, cancel).await {
+      signed_in.sessions.logout().await;
+      return Err(error);
+    }
+    // OpenConnect now owns the gateway session and logs it out.
+    signed_in.sessions.relinquish();
+    self.update(|view| view.step = format!("Opening the tunnel to {}", gateway.name));
+    let helper = helper.as_mut().context("The VPN helper is not running")?;
+    self.tunnel(helper, cancel).await
+  }
+
+  async fn sign_in(&self, server: Server, memory: &mut Memory, cancel: &CancellationToken) -> anyhow::Result<SignedIn> {
     let address = server.address.clone();
     let (updates, mut received) = mpsc::unbounded_channel();
-    let sign_in = SignIn::new(server, updates, cancel.clone()).run();
+    let sign_in = SignIn::new(server, memory, updates, cancel.clone()).run();
     tokio::pin!(sign_in);
     let signed_in = loop {
       tokio::select! {
@@ -313,39 +467,32 @@ impl App {
     while let Ok(update) = received.try_recv() {
       self.sign_in_update(&address, update);
     }
+    Ok(signed_in)
+  }
 
-    self.update(|view| {
-      view.step = "Waiting for administrator permission".into();
-      view.gateway = Some(signed_in.gateway.clone());
-    });
-    let started = tokio::select! {
+  /// Uses the helper that is already running, so that reconnecting does not
+  /// need the administrator's permission again.
+  async fn request_tunnel(
+    &self,
+    helper: &mut Option<Helper>,
+    request: &ToHelper,
+    cancel: &CancellationToken,
+  ) -> anyhow::Result<()> {
+    if let Some(running) = helper {
+      match running.send(request).await {
+        Ok(()) => return Ok(()),
+        Err(error) => log::warn!("The VPN helper is gone and has to start again: {error:#}"),
+      }
+    }
+    self.update(|view| view.step = "Waiting for administrator permission".into());
+    let mut started = tokio::select! {
       biased;
-      _ = cancel.cancelled() => Err(gpapi::auth::AuthenticationCancelled.into()),
-      result = Helper::start(&self.runtime_directory) => result,
+      _ = cancel.cancelled() => return Err(AuthenticationCancelled.into()),
+      result = Helper::start(&self.runtime_directory) => result?,
     };
-    let request = ToHelper::Start(TunnelRequest {
-      gateway: signed_in.gateway.address.clone(),
-      cookie: signed_in.cookie,
-      host_id: signed_in.host_id,
-      hip,
-    });
-    let started = match started {
-      Ok(mut helper) => helper.send(&request).await.map(|()| helper),
-      Err(error) => Err(error),
-    };
-    let helper = match started {
-      Ok(helper) => {
-        // OpenConnect now owns the gateway session and logs it out.
-        signed_in.sessions.relinquish();
-        helper
-      }
-      Err(error) => {
-        signed_in.sessions.logout().await;
-        return Err(error);
-      }
-    };
-    self.update(|view| view.step = format!("Opening the tunnel to {}", signed_in.gateway.name));
-    self.tunnel(helper, cancel).await
+    started.send(request).await?;
+    *helper = Some(started);
+    Ok(())
   }
 
   fn sign_in_update(&self, address: &str, update: Update) {
@@ -354,6 +501,8 @@ impl App {
       Update::Prompt(prompt, answer) => {
         self.inner.lock().unwrap().answer = Some(answer);
         self.update(|view| view.prompt = Some(prompt));
+        // It may be hidden while the VPN reconnects.
+        crate::show_window(&self.handle);
       }
       Update::Username(username) => self.configure(|config| {
         if let Some(server) = config.find(address) {
@@ -368,7 +517,9 @@ impl App {
     }
   }
 
-  async fn tunnel(&self, mut helper: Helper, cancel: CancellationToken) -> anyhow::Result<()> {
+  async fn tunnel(&self, helper: &mut Helper, cancel: &CancellationToken) -> anyhow::Result<(End, Duration)> {
+    let mut opened = None;
+    let lasted = |opened: Option<Instant>| opened.map(|opened| opened.elapsed()).unwrap_or_default();
     loop {
       let message = tokio::select! {
         biased;
@@ -383,21 +534,30 @@ impl App {
             }
           });
           anyhow::ensure!(closed.await.is_ok(), "The VPN is taking too long to disconnect");
-          return Ok(());
+          return Ok((End::Closed, lasted(opened)));
         }
         message = helper.receive() => message?,
       };
       match message {
         None => anyhow::bail!("The VPN helper stopped unexpectedly"),
-        Some(FromHelper::Ended { error: None }) => return Ok(()),
-        Some(FromHelper::Ended { error: Some(error) }) => anyhow::bail!(error),
+        Some(FromHelper::Ended { error, lost }) => {
+          let end = match error {
+            None => End::Closed,
+            Some(error) if lost => End::Lost(error),
+            Some(error) => End::Failed(error),
+          };
+          return Ok((end, lasted(opened)));
+        }
         Some(FromHelper::Log { level, message }) => log::info!("[tunnel {level}] {message}"),
         Some(FromHelper::Configured { info }) => self.update(|view| view.tunnel = info),
-        Some(FromHelper::Connected) => self.update(|view| {
-          view.status = Status::Connected;
-          view.step.clear();
-          view.connected_at.get_or_insert_with(unix_time);
-        }),
+        Some(FromHelper::Connected) => {
+          opened.get_or_insert_with(Instant::now);
+          self.update(|view| {
+            view.status = Status::Connected;
+            view.step.clear();
+            view.connected_at.get_or_insert_with(unix_time);
+          });
+        }
         Some(FromHelper::Reconnecting) => self.update(|view| view.status = Status::Reconnecting),
         Some(FromHelper::Statistics { received, sent }) => self.update(|view| {
           view.received = received;
@@ -409,6 +569,37 @@ impl App {
   }
 }
 
+impl View {
+  fn show_config(&mut self, config: &Config) {
+    self.servers = config.servers.clone();
+    self.auto_reconnect = config.auto_reconnect;
+    self.connect_at_start = config.connect_at_start;
+  }
+
+  /// Forget the connection, but not the settings.
+  fn reset(&mut self, status: Status) {
+    *self = View {
+      status,
+      servers: std::mem::take(&mut self.servers),
+      auto_reconnect: self.auto_reconnect,
+      connect_at_start: self.connect_at_start,
+      autostart: self.autostart,
+      version: self.version,
+      update: std::mem::take(&mut self.update),
+      ..View::default()
+    };
+  }
+}
+
+/// Whether trying again later may help, because the server was not reached.
+/// That includes a certificate that can't be verified: many Wi-Fi networks
+/// answer for every server until the user has signed in to them.
+fn is_offline(error: &anyhow::Error) -> bool {
+  !is_cancelled(error)
+    && !is_rejection(error)
+    && ServerTlsErrorKind::from_error(error) != Some(ServerTlsErrorKind::ClientCertificateRequired)
+}
+
 fn unix_time() -> u64 {
   SystemTime::now()
     .duration_since(UNIX_EPOCH)
@@ -416,19 +607,20 @@ fn unix_time() -> u64 {
     .as_secs()
 }
 
-fn failure(error: &anyhow::Error) -> Failure {
+fn failure(error: &anyhow::Error, has_certificate: bool) -> Failure {
   let kind = ServerTlsErrorKind::from_error(error);
-  let message = match kind {
-    Some(ServerTlsErrorKind::ClientCertificateRequired) => {
-      "This server needs a client certificate, which GProtect does not support yet".into()
-    }
-    _ if matches!(error.downcast_ref(), Some(PortalError::NetworkError(_))) => {
-      "Could not reach the server. Check the address and your internet connection".into()
-    }
-    _ => error.to_string(),
+  // With a certificate chosen, the error itself says that it was not accepted.
+  let needs_certificate = kind == Some(ServerTlsErrorKind::ClientCertificateRequired) && !has_certificate;
+  let message = if needs_certificate {
+    "This server needs a client certificate".into()
+  } else if matches!(error.downcast_ref(), Some(PortalError::NetworkError(_))) {
+    "Could not reach the server. Check the address and your internet connection".into()
+  } else {
+    error.to_string()
   };
   Failure {
     message,
     untrusted: kind == Some(ServerTlsErrorKind::Certificate),
+    needs_certificate,
   }
 }

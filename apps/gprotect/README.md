@@ -26,6 +26,25 @@ proves itself with a one-time token from a private file before it is given the
 VPN session. It takes no paths or commands from the window, and disconnects if
 the window goes away. The messages are in [`gprotect-ipc`](../../crates/gprotect-ipc/src/lib.rs).
 
+## Reconnecting
+
+OpenConnect reconnects a dropped tunnel with the same session. The helper gives
+it a push after sleep, and every 30 seconds while there is no network. When the
+gateway refuses the session, or after five minutes, the helper reports the
+tunnel as lost. The window then signs in again and sends the new session to the
+helper that is still running, so there is no second administrator prompt.
+
+What the server accepted (passwords, the portal's cookie and the unlocked client
+certificate) is kept in memory for this until the VPN is turned off.
+
+## Browser sign-in
+
+`gpauth` opens the system's browser when the server allows it. The browser
+returns the result through a `globalprotectcallback:` link, which reaches the
+waiting `gpauth` through a desktop file (Linux), the registry (Windows) or the
+app itself (macOS). The link can belong to only one program, so signing in this
+way takes it over from GP Connect.
+
 ## Updates
 
 [`update.rs`](src-tauri/src/update.rs) asks GitHub for the latest release and
@@ -57,7 +76,8 @@ python3 apps/gprotect/tests/mock_server.py --port 8443   # password: secret
 ```
 
 Connect to `127.0.0.1:8443` and `ping 10.99.0.1` through the tunnel. Add
-`--mfa` or `--saml` to try the other sign-ins.
+`--mfa`, `--saml`, `--browser` or `--client-ca` to try the other sign-ins, and ask
+for `/mock/drop` or `/mock/end-sessions` to try reconnecting.
 
 ## Release
 

@@ -232,6 +232,14 @@ footer {
   background: var(--hover);
 }
 
+.menu-item:has(:disabled) {
+  opacity: 0.5;
+}
+
+.nested {
+  padding-left: 32px;
+}
+
 .menu-title {
   margin: 4px 10px;
   color: var(--muted);
@@ -420,6 +428,16 @@ dd {
   text-align: center;
   overflow-wrap: anywhere;
   user-select: text;
+}
+
+#error.short {
+  height: auto;
+}
+
+#choose {
+  margin-bottom: 12px;
+  margin-top: 8px;
+  padding: 5px 14px;
 }
 
 dialog {

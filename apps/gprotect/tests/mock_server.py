@@ -5,11 +5,17 @@ It signs in any user whose password is "secret" and carries a real TLS tunnel
 in which it answers pings to any address. Standard library only; the
 certificate comes from the openssl command.
 
-    python3 mock_server.py [--port 8443] [--mfa] [--sso] [--saml] [--gateway-only]
+    python3 mock_server.py [--port 8443] [--mfa] [--sso] [--saml] [--browser]
+                           [--gateway-only] [--client-ca root.pem]
+
+Ask for /mock/drop to cut open tunnels, or for /mock/end-sessions to also
+forget who is signed in, as a real gateway does after a while.
 """
 
 import argparse
 import base64
+import itertools
+import socket
 import socketserver
 import ssl
 import struct
@@ -47,22 +53,25 @@ class Handler(socketserver.StreamRequestHandler):
         try:
             while self.request_once():
                 pass
-        except (ConnectionError, ssl.SSLError):
+        except (OSError, ssl.SSLError):
             pass
 
     def request_once(self):
         line = self.rfile.readline().decode()
         if not line:
             return False
-        path = line.split()[1].split("?")[0]
+        path, _, query = line.split()[1].partition("?")
         length = 0
         while (header := self.rfile.readline().strip()) != b"":
             name, _, value = header.partition(b":")
             if name.lower() == b"content-length":
                 length = int(value)
-        form = dict(urllib.parse.parse_qsl(self.rfile.read(length).decode()))
+        form = dict(urllib.parse.parse_qsl(query) + urllib.parse.parse_qsl(self.rfile.read(length).decode()))
         print(path, flush=True)
         if path == "/ssl-tunnel-connect.sslvpn":
+            if form.get("authcookie") not in self.server.sessions:
+                self.wfile.write(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+                return False
             self.wfile.write(b"START_TUNNEL")
             self.tunnel()
             return False
@@ -77,19 +86,28 @@ class Handler(socketserver.StreamRequestHandler):
     def respond(self, path, form):
         options = self.server.options
         portal = path.startswith("/global-protect/")
+        if path.startswith("/mock/"):
+            if path == "/mock/end-sessions":
+                self.server.sessions.clear()
+            self.server.drop_tunnels()
+            return 200, ""
         if portal and options.gateway_only:
             return 404, ""
+        if path == "/saml" and options.browser:
+            # What the user's own browser shows. A real one opens the link by itself.
+            return 200, '<a href="globalprotectcallback:cas-as=1&amp;un=alice&amp;token=mock-token">Continue</a>'
         if path == "/saml":
             # Real identity providers show a page first; this one signs in at once.
             return 200, (
                 "<html><body>Signed in<!-- <saml-auth-status>1</saml-auth-status><saml-username>alice</saml-username>"
                 "<prelogin-cookie>mock-saml</prelogin-cookie> --></body></html>"
             )
-        if portal and options.saml and path.endswith("/prelogin.esp"):
+        if portal and (options.saml or options.browser) and path.endswith("/prelogin.esp"):
             request = base64.b64encode(f"https://127.0.0.1:{options.port}/saml".encode()).decode()
             return 200, (
                 "<prelogin-response><status>Success</status><saml-auth-method>REDIRECT</saml-auth-method>"
-                f"<saml-request>{request}</saml-request><region>LK</region></prelogin-response>"
+                f"<saml-request>{request}</saml-request><region>LK</region>"
+                f"<saml-default-browser>{'yes' if options.browser else 'no'}</saml-default-browser></prelogin-response>"
             )
         if path.endswith("/prelogin.esp"):
             return 200, (
@@ -98,14 +116,21 @@ class Handler(socketserver.StreamRequestHandler):
                 "</password-label><panos-version>1</panos-version><region>LK</region></prelogin-response>"
             )
         if path == "/global-protect/getconfig.esp":
-            if form.get("passwd") != "secret" and form.get("prelogin-cookie") != "mock-saml":
+            cookies = options.sso or options.saml or options.browser
+            accepted = (
+                form.get("passwd") == "secret"
+                or form.get("prelogin-cookie") == "mock-saml"
+                or form.get("token") == "mock-token"
+                or (cookies and form.get("portal-userauthcookie") == "mock-cookie")
+            )
+            if not accepted:
                 return 512, "Invalid username or password"
             entries = "".join(
                 f'<entry name="127.0.0.1:{options.port}{suffix}"><description>{name}</description>'
                 f"<priority-rule><entry name=\"Any\"><priority>{priority}</priority></entry></priority-rule></entry>"
                 for suffix, name, priority in (("", "Colombo", 1), ("/", "Kandy", 2))
             )
-            cookie = "<portal-userauthcookie>mock-cookie</portal-userauthcookie>" if options.sso or options.saml else ""
+            cookie = "<portal-userauthcookie>mock-cookie</portal-userauthcookie>" if cookies else ""
             return 200, (
                 f"<policy><version>6.0.0</version>{cookie}<gateways><external><list>{entries}"
                 "</list></external></gateways></policy>"
@@ -119,10 +144,14 @@ class Handler(socketserver.StreamRequestHandler):
                     )
                 if form.get("passwd") != ("123456" if options.mfa else "secret"):
                     return 512, "Invalid username or password"
-            values = ["(null)", "mock-auth", "persist", "Portal", form["user"], "Auth", "vsys1", "Domain"]
+            session = f"mock-auth-{next(self.server.numbers)}"
+            self.server.sessions.add(session)
+            values = ["(null)", session, "persist", "Portal", form["user"], "Auth", "vsys1", "Domain"]
             values += ["(null)", "", "", "", "tunnel", "-1", "4100", CLIENT_IP, "", "", ""]
             arguments = "".join(f"<argument>{value}</argument>" for value in values)
             return 200, f"<jnlp><application-desc>{arguments}</application-desc></jnlp>"
+        if path == "/ssl-vpn/getconfig.esp" and form.get("authcookie") not in self.server.sessions:
+            return 512, "Invalid authentication cookie"
         if path == "/ssl-vpn/getconfig.esp":
             return 200, (
                 f"<response><ip-address>{CLIENT_IP}</ip-address><netmask>255.255.255.255</netmask>"
@@ -133,10 +162,12 @@ class Handler(socketserver.StreamRequestHandler):
         if path == "/ssl-vpn/hipreportcheck.esp":
             return 200, "<response><hip-report-needed>no</hip-report-needed></response>"
         if path == "/ssl-vpn/logout.esp":
+            self.server.sessions.discard(form.get("authcookie"))
             return 200, '<response status="success"/>'
         return 404, ""
 
     def tunnel(self):
+        self.server.tunnels.append(self.connection)
         while len(header := self.rfile.read(HEADER.size)) == HEADER.size:
             _, kind, length, *_ = HEADER.unpack(header)
             packet = self.rfile.read(length)
@@ -155,6 +186,16 @@ class Server(socketserver.ThreadingTCPServer):
         options.port = self.server_address[1]
         self.options = options
         self.context = context
+        self.sessions = set()
+        self.tunnels = []
+        self.numbers = itertools.count(1)
+
+    def drop_tunnels(self):
+        while self.tunnels:
+            try:
+                self.tunnels.pop().shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass  # It had ended already.
 
     def get_request(self):
         client, address = super().get_request()
@@ -171,6 +212,8 @@ def main():
     parser.add_argument("--mfa", action="store_true", help='the gateway asks for a code, "123456"')
     parser.add_argument("--sso", action="store_true", help="the portal issues a cookie the gateway accepts")
     parser.add_argument("--saml", action="store_true", help="the portal signs in through a web page")
+    parser.add_argument("--browser", action="store_true", help="the same, and the user's own browser may be used")
+    parser.add_argument("--client-ca", help="demand a client certificate from this authority")
     parser.add_argument("--gateway-only", action="store_true", help="there is no portal at this address")
     options = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
@@ -179,6 +222,9 @@ def main():
         subprocess.run([*command.split(), "-keyout", key, "-out", certificate], check=True, capture_output=True)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(certificate, key)
+        if options.client_ca:
+            context.verify_mode = ssl.CERT_REQUIRED
+            context.load_verify_locations(options.client_ca)
     server = Server(options, context)
     print(f"listening on 127.0.0.1:{options.port}", flush=True)
     server.serve_forever()

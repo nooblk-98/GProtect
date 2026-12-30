@@ -112,6 +112,14 @@ impl Cancellation {
     }
   }
 
+  fn reconnect(&self) -> io::Result<()> {
+    let state = self.state.lock().unwrap();
+    match state.command_fd {
+      Some(fd) if !state.requested => ffi::write_pause(fd),
+      _ => Ok(()),
+    }
+  }
+
   fn statistics_received(&self) {
     self.state.lock().unwrap().statistics_pending = false;
   }
@@ -196,6 +204,15 @@ impl Vpn {
   /// because collection was coalesced, unavailable, cancelled, or the pipe full.
   pub fn request_statistics(&self) -> io::Result<bool> {
     self.cancellation.request_statistics()
+  }
+
+  /// Drop the connection to the gateway and open it again at once, with the
+  /// same session and tunnel device. Also cuts short the wait between attempts
+  /// and restarts the reconnect timeout. Use only on an established tunnel.
+  pub fn reconnect(&self) {
+    if let Err(error) = self.cancellation.reconnect() {
+      warn!("Failed to ask the VPN to reconnect: {error}");
+    }
   }
 
   pub(crate) fn statistics_received(&self) {

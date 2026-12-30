@@ -54,6 +54,20 @@ pub struct TunnelRequest {
   pub host_id: String,
   /// Submit a host information report when the gateway asks for one.
   pub hip: bool,
+  /// Help the tunnel come back after sleep or a network change. The window
+  /// signs in again if that fails.
+  pub persistent: bool,
+  pub identity: Option<ClientIdentity>,
+}
+
+/// A client certificate, sent as data because the helper opens no files that
+/// the window names. Without a key, the certificate is a PKCS#12 archive.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct ClientIdentity {
+  /// Base64, like the key.
+  pub certificate: String,
+  pub key: Option<String>,
+  pub password: Option<String>,
 }
 
 impl fmt::Debug for TunnelRequest {
@@ -69,6 +83,8 @@ impl fmt::Debug for TunnelRequest {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ToHelper {
+  /// Open a tunnel. May be sent again after `Ended`, so that signing in again
+  /// does not need the administrator's permission a second time.
   Start(TunnelRequest),
   Disconnect,
 }
@@ -84,13 +100,27 @@ pub struct TunnelInfo {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum FromHelper {
-  Hello { token: String },
-  Log { level: String, message: String },
-  Configured { info: TunnelInfo },
+  Hello {
+    token: String,
+  },
+  Log {
+    level: String,
+    message: String,
+  },
+  Configured {
+    info: TunnelInfo,
+  },
   Connected,
   Reconnecting,
-  Statistics { received: u64, sent: u64 },
-  Ended { error: Option<String> },
+  Statistics {
+    received: u64,
+    sent: u64,
+  },
+  Ended {
+    error: Option<String>,
+    /// The tunnel was up before it ended, so a new session may help.
+    lost: bool,
+  },
 }
 
 pub fn encode<T: Serialize>(message: &T) -> io::Result<Vec<u8>> {
@@ -123,6 +153,8 @@ mod tests {
       cookie: "authcookie=a\nb".into(),
       host_id: "id".into(),
       hip: true,
+      persistent: true,
+      identity: None,
     }))
     .unwrap();
     wire.extend(encode(&ToHelper::Disconnect).unwrap());
@@ -144,6 +176,12 @@ mod tests {
       cookie: "SECRET".into(),
       host_id: "id".into(),
       hip: false,
+      persistent: false,
+      identity: Some(ClientIdentity {
+        certificate: "SECRET".into(),
+        key: None,
+        password: Some("SECRET".into()),
+      }),
     };
     assert!(!format!("{request:?}").contains("SECRET"));
     assert!(!decode::<ToHelper>("SECRET").unwrap_err().to_string().contains("SECRET"));

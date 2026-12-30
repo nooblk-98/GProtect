@@ -1,21 +1,24 @@
 //! Sign-in: portal, gateway choice and gateway login. Runs as the ordinary
 //! user and ends with a gateway cookie for the tunnel helper.
+use std::{collections::HashMap, path::Path};
+
 use gpapi::{
   auth::AuthenticationCancelled,
-  credential::{Credential, PasswordCredential},
+  credential::{AuthCookieCredential, Credential, PasswordCredential},
   error::{PortalError, ServerTlsErrorKind},
   gateway::{Gateway, GatewayLogin, GatewayLoginClient, GatewayLoginContext, GatewaySelection},
   gp_params::GpParams,
   os_profile::{OsProfile, desktop::runtime_client_os},
-  portal::{PortalConfig, Prelogin, PreloginOptions, StandardPrelogin, discovery::discover, prelogin},
+  portal::{PortalConfig, Prelogin, PreloginOptions, SamlPrelogin, StandardPrelogin, discovery::discover, prelogin},
   process::auth_launcher::SamlAuthLauncher,
   session::{SessionMode, desktop::GatewaySessions},
+  utils::request::{ClientIdentity, RequestIdentityError},
 };
 use serde::Serialize;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use crate::config::{GatewayEntry, Mode, Server};
+use crate::config::{CertificateFile, GatewayEntry, Mode, Server};
 
 /// Password attempts before giving up, so a mistake cannot lock the account.
 const MAX_ATTEMPTS: usize = 3;
@@ -34,6 +37,11 @@ pub enum Prompt {
   Code {
     message: String,
   },
+  /// The password of the client certificate.
+  Certificate {
+    message: String,
+    error: Option<String>,
+  },
 }
 
 /// What sign-in tells the window. A dropped answer sender means "cancel".
@@ -48,11 +56,25 @@ pub struct SignedIn {
   pub gateway: GatewayEntry,
   pub cookie: String,
   pub host_id: String,
+  pub identity: Option<ClientIdentity>,
   /// Logs the gateway session out unless the tunnel takes it over.
   pub sessions: GatewaySessions,
 }
 
-pub struct SignIn {
+/// What the server accepted, so that a lost connection can sign in again by
+/// itself. Kept in memory for as long as the VPN is on, and never saved.
+#[derive(Default)]
+pub struct Memory {
+  /// By server address. A portal and its gateway can have different passwords.
+  passwords: HashMap<String, PasswordCredential>,
+  portal_cookie: Option<AuthCookieCredential>,
+  identity: Option<ClientIdentity>,
+  /// The latest sign-in needed the user, so repeating it would ask them again.
+  pub asked: bool,
+}
+
+pub struct SignIn<'a> {
+  memory: &'a mut Memory,
   server: Server,
   profile: OsProfile,
   updates: mpsc::UnboundedSender<Update>,
@@ -61,7 +83,7 @@ pub struct SignIn {
 }
 
 /// The gateway refused the login, as opposed to being unreachable.
-fn is_rejection(error: &anyhow::Error) -> bool {
+pub fn is_rejection(error: &anyhow::Error) -> bool {
   !is_cancelled(error)
     && ServerTlsErrorKind::from_error(error).is_none()
     && !matches!(error.downcast_ref(), Some(PortalError::NetworkError(_)))
@@ -78,9 +100,45 @@ pub fn is_cancelled(error: &anyhow::Error) -> bool {
   error.downcast_ref::<AuthenticationCancelled>().is_some()
 }
 
-impl SignIn {
-  pub fn new(server: Server, updates: mpsc::UnboundedSender<Update>, cancel: CancellationToken) -> Self {
+/// Reads the certificate file. `None` when it needs a password, or another one.
+fn open_certificate(file: &CertificateFile, password: Option<&str>) -> anyhow::Result<Option<ClientIdentity>> {
+  /// The administrator's helper accepts messages of up to 256 KB.
+  const MAX_BYTES: usize = 128 * 1024;
+  match ClientIdentity::load(&file.path, file.key.as_deref(), password) {
+    Ok(identity) => {
+      let size = identity.certificate_data().len() + identity.key_data().map_or(0, <[u8]>::len);
+      anyhow::ensure!(size <= MAX_BYTES, "The client certificate file is too large");
+      Ok(Some(identity))
+    }
+    Err(error) => match error.downcast_ref() {
+      Some(
+        RequestIdentityError::NoPassphrase(_)
+        | RequestIdentityError::DecryptError(_)
+        | RequestIdentityError::InvalidPkcs12(_),
+      ) => Ok(None),
+      _ => Err(error),
+    },
+  }
+}
+
+/// Checks a certificate the user picked. False when its key is in another file.
+pub fn check_certificate(file: &CertificateFile) -> anyhow::Result<bool> {
+  match open_certificate(file, None) {
+    Err(error) if matches!(error.downcast_ref(), Some(RequestIdentityError::NoKey)) && file.key.is_none() => Ok(false),
+    result => result.map(|_| true),
+  }
+}
+
+impl<'a> SignIn<'a> {
+  pub fn new(
+    server: Server,
+    memory: &'a mut Memory,
+    updates: mpsc::UnboundedSender<Update>,
+    cancel: CancellationToken,
+  ) -> Self {
+    memory.asked = false;
     Self {
+      memory,
       server,
       profile: gpapi::os_profile::desktop::collect_profile(OsProfile::builder(runtime_client_os()), None),
       updates,
@@ -90,18 +148,12 @@ impl SignIn {
   }
 
   pub async fn run(mut self) -> anyhow::Result<SignedIn> {
-    let result = match self.server.mode {
-      Mode::Portal => self.portal().await,
-      Mode::Gateway => {
-        let address = self.server.address.clone();
-        self.direct_gateway(&address).await
-      }
-    };
-    match result {
+    match self.sign_in().await {
       Ok((gateway, cookie)) => Ok(SignedIn {
         gateway,
         cookie,
         host_id: self.profile.host_identity().host_id().to_string(),
+        identity: self.memory.identity.clone(),
         sessions: self.sessions,
       }),
       Err(error) => {
@@ -116,6 +168,41 @@ impl SignIn {
     }
   }
 
+  async fn sign_in(&mut self) -> anyhow::Result<(GatewayEntry, String)> {
+    self.unlock_certificate().await?;
+    match self.server.mode {
+      Mode::Portal => self.portal().await,
+      Mode::Gateway => {
+        let address = self.server.address.clone();
+        self.direct_gateway(&address).await
+      }
+    }
+  }
+
+  async fn unlock_certificate(&mut self) -> anyhow::Result<()> {
+    let Some(file) = self.server.certificate.clone() else {
+      return Ok(());
+    };
+    if self.memory.identity.is_some() {
+      return Ok(());
+    }
+    let name = Path::new(&file.path).file_name().unwrap_or_default().to_string_lossy();
+    let mut identity = open_certificate(&file, None)?;
+    let mut error = None;
+    // A wrong password is only checked here, so it cannot lock anything.
+    while identity.is_none() {
+      let message = format!("Enter the password for {name}");
+      let answers = self.ask(Prompt::Certificate { message, error }).await?;
+      let [password] = answers.as_slice() else {
+        return Err(AuthenticationCancelled.into());
+      };
+      identity = open_certificate(&file, Some(password))?;
+      error = Some("That password doesn’t open the certificate. Please try again.".to_string());
+    }
+    self.memory.identity = identity;
+    Ok(())
+  }
+
   fn step(&self, text: impl Into<String>) {
     let _ = self.updates.send(Update::Step(text.into()));
   }
@@ -123,20 +210,25 @@ impl SignIn {
   fn params(&self, gateway: bool) -> GpParams {
     GpParams::builder(self.profile.clone())
       .ignore_tls_errors(self.server.trust_certificate)
+      .client_identity(self.memory.identity.clone())
       .is_gateway(gateway)
       .build()
   }
 
   async fn prelogin(&self, server: &str, gateway: bool) -> anyhow::Result<Prelogin> {
     let params = self.params(gateway);
+    let options = PreloginOptions::default()
+      .external_browser_requested(self.server.browser)
+      .gateway_external_browser_allowed(self.server.browser);
     tokio::select! {
       biased;
       _ = self.cancel.cancelled() => Err(AuthenticationCancelled.into()),
-      result = prelogin(server, &params, PreloginOptions::default()) => result,
+      result = prelogin(server, &params, options) => result,
     }
   }
 
-  async fn ask(&self, prompt: Prompt) -> anyhow::Result<Vec<String>> {
+  async fn ask(&mut self, prompt: Prompt) -> anyhow::Result<Vec<String>> {
+    self.memory.asked = true;
     let (answer, answered) = oneshot::channel();
     self
       .updates
@@ -149,7 +241,27 @@ impl SignIn {
     }
   }
 
-  async fn ask_password(&mut self, form: &StandardPrelogin, error: Option<String>) -> anyhow::Result<Credential> {
+  /// The password `address` accepted before, or else a new one from the user.
+  /// It is remembered until the server refuses it.
+  async fn password(
+    &mut self,
+    address: &str,
+    form: &StandardPrelogin,
+    error: Option<String>,
+  ) -> anyhow::Result<Credential> {
+    if let Some(password) = self.memory.passwords.get(address) {
+      return Ok(password.clone().into());
+    }
+    let password = self.ask_password(form, error).await?;
+    self.memory.passwords.insert(address.to_string(), password.clone());
+    Ok(password.into())
+  }
+
+  async fn ask_password(
+    &mut self,
+    form: &StandardPrelogin,
+    error: Option<String>,
+  ) -> anyhow::Result<PasswordCredential> {
     let answers = self
       .ask(Prompt::Password {
         message: form.auth_message().to_string(),
@@ -164,14 +276,24 @@ impl SignIn {
     };
     self.server.username = username.clone();
     let _ = self.updates.send(Update::Username(username.clone()));
-    Ok(PasswordCredential::new(username, password).into())
+    Ok(PasswordCredential::new(username, password))
   }
 
-  async fn browser_sign_in(&self, server: &str, request: &str, gateway: bool) -> anyhow::Result<Credential> {
-    self.step("Finish signing in in the sign-in window");
+  async fn web_sign_in(&mut self, server: &str, form: &SamlPrelogin, gateway: bool) -> anyhow::Result<Credential> {
+    self.memory.asked = true;
+    let browser = self.server.browser && form.support_default_browser();
+    self.step(if browser {
+      "Finish signing in in your browser"
+    } else if self.server.browser {
+      log::info!("{server} does not allow signing in with another browser");
+      "This server doesn’t allow your own browser. Finish signing in in the sign-in window"
+    } else {
+      "Finish signing in in the sign-in window"
+    });
     SamlAuthLauncher::new(server)
       .gateway(gateway)
-      .saml_request(request)
+      .saml_request(form.saml_request())
+      .default_browser(browser)
       .os_profile(&self.profile)
       .ignore_tls_errors(self.server.trust_certificate)
       .window_title("GProtect sign-in")
@@ -227,9 +349,21 @@ impl SignIn {
 
   async fn portal_config(&mut self, address: &str, form: &Prelogin) -> anyhow::Result<(Credential, PortalConfig)> {
     let params = self.params(false);
+    // The portal's own cookie saves the user from signing in again.
+    if let Some(cookie) = self.memory.portal_cookie.clone() {
+      self.step("Signing in");
+      let credential = Credential::from(&cookie);
+      match discover(address, &credential, &params, &self.cancel).await {
+        Err(error) if is_rejection(&error) && !self.cancel.is_cancelled() => {
+          log::info!("The portal asked for a new sign-in: {error}");
+          self.memory.portal_cookie = None;
+        }
+        result => return Ok((credential, result?)),
+      }
+    }
     let form = match form {
       Prelogin::Saml(saml) => {
-        let credential = self.browser_sign_in(address, saml.saml_request(), false).await?;
+        let credential = self.web_sign_in(address, saml, false).await?;
         self.step("Signing in");
         let config = discover(address, &credential, &params, &self.cancel).await?;
         return Ok((credential, config));
@@ -238,11 +372,15 @@ impl SignIn {
     };
     let mut rejected = None;
     for attempt in 1.. {
-      let credential = self.ask_password(form, rejected.take()).await?;
+      let credential = self.password(address, form, rejected.take()).await?;
       self.step("Signing in");
       match discover(address, &credential, &params, &self.cancel).await {
         Ok(config) => return Ok((credential, config)),
-        Err(error) if attempt < MAX_ATTEMPTS && !self.cancel.is_cancelled() && is_rejection(&error) => {
+        Err(error) if is_rejection(&error) => {
+          self.memory.passwords.remove(address);
+          if attempt >= MAX_ATTEMPTS || self.cancel.is_cancelled() {
+            return Err(error);
+          }
           rejected = Some(rejection_text(&error));
         }
         Err(error) => return Err(error),
@@ -266,6 +404,7 @@ impl SignIn {
     let cookie = config.auth_cookie();
     let mut reusable = Vec::new();
     if cookie.can_authenticate_gateway() {
+      self.memory.portal_cookie = Some(cookie.clone());
       reusable.push(Credential::from(&match portal_credential.password() {
         Some(password) => cookie.clone().with_password(password),
         None => cookie.clone(),
@@ -300,20 +439,24 @@ impl SignIn {
   ) -> anyhow::Result<String> {
     let form = match form {
       Prelogin::Saml(saml) => {
-        let credential = self
-          .browser_sign_in(gateway.server(), saml.saml_request(), true)
-          .await?;
+        let credential = self.web_sign_in(gateway.server(), saml, true).await?;
         self.step("Signing in");
         return self.login(gateway, &credential, context).await;
       }
       Prelogin::Standard(form) => form,
     };
+    // The portal is often at the same address, with a password of its own.
+    let key = format!("gateway {}", gateway.server());
     let mut rejected = None;
     for attempt in 1.. {
-      let credential = self.ask_password(form, rejected.take()).await?;
+      let credential = self.password(&key, form, rejected.take()).await?;
       self.step("Signing in");
       match self.login(gateway, &credential, context).await {
-        Err(error) if attempt < MAX_ATTEMPTS && !self.cancel.is_cancelled() && is_rejection(&error) => {
+        Err(error) if is_rejection(&error) => {
+          self.memory.passwords.remove(&key);
+          if attempt >= MAX_ATTEMPTS || self.cancel.is_cancelled() {
+            return Err(error);
+          }
           rejected = Some(rejection_text(&error));
         }
         result => return result,
@@ -406,6 +549,14 @@ mod tests {
 
   /// Answer prompts in order; running out cancels. Returns the prompts seen.
   async fn sign_in(server: Server, answers: &[&[&str]]) -> (anyhow::Result<SignedIn>, Vec<Prompt>) {
+    sign_in_again(server, &mut Memory::default(), answers).await
+  }
+
+  async fn sign_in_again(
+    server: Server,
+    memory: &mut Memory,
+    answers: &[&[&str]],
+  ) -> (anyhow::Result<SignedIn>, Vec<Prompt>) {
     let (updates, mut received) = mpsc::unbounded_channel();
     let answering = async {
       let mut answers = answers.iter();
@@ -420,7 +571,10 @@ mod tests {
       }
       prompts
     };
-    tokio::join!(SignIn::new(server, updates, CancellationToken::new()).run(), answering)
+    tokio::join!(
+      SignIn::new(server, memory, updates, CancellationToken::new()).run(),
+      answering
+    )
   }
 
   #[tokio::test]
@@ -488,6 +642,80 @@ mod tests {
     let kind = ServerTlsErrorKind::from_error(&result.err().unwrap());
     assert_eq!(kind, Some(ServerTlsErrorKind::Certificate));
     assert!(prompts.is_empty());
+  }
+
+  #[tokio::test]
+  async fn signing_in_again_asks_nothing_until_the_password_changes() {
+    for options in [&[][..], &["--sso"], &["--gateway-only"]] {
+      let mock = Mock::start(options);
+      let mut memory = Memory::default();
+      let (first, prompts) = sign_in_again(mock.server(), &mut memory, &[&["alice", "secret"]]).await;
+      assert!(first.is_ok() && memory.asked && prompts.len() == 1);
+      let (second, prompts) = sign_in_again(mock.server(), &mut memory, &[]).await;
+      assert!(!memory.asked && prompts.is_empty());
+      assert_ne!(first.unwrap().cookie, second.unwrap().cookie);
+    }
+    let mock = Mock::start(&[]);
+    let mut memory = Memory::default();
+    let old = PasswordCredential::new("alice", "old");
+    memory.passwords.insert(mock.1.clone(), old);
+    let (result, prompts) = sign_in_again(mock.server(), &mut memory, &[&["alice", "secret"]]).await;
+    result.unwrap();
+    assert!(matches!(prompts.as_slice(), [Prompt::Password { error: Some(_), .. }]));
+    assert_eq!(memory.passwords[&mock.1].password(), "secret");
+  }
+
+  fn identity(certificate: &str, key: Option<&str>) -> CertificateFile {
+    let path = |name| {
+      format!(
+        "{}/../../../crates/gpapi/tests/files/client-identity/{name}",
+        env!("CARGO_MANIFEST_DIR")
+      )
+    };
+    CertificateFile {
+      path: path(certificate),
+      key: key.map(path),
+    }
+  }
+
+  #[tokio::test]
+  async fn client_certificates_are_unlocked_once_and_accepted() {
+    let authority = identity("root.pem", None).path;
+    let mock = Mock::start(&["--client-ca", &authority]);
+    let login: &[&str] = &["alice", "secret"];
+    let password: &[&str] = &["fixture-password"];
+    for (certificate, answers) in [
+      (identity("rsa-cert.pem", Some("rsa-pkcs8.pem")), vec![login]),
+      (
+        identity("rsa-cert.pem", Some("rsa-pbes2-sha256.pem")),
+        vec![password, login],
+      ),
+      (identity("modern.p12", None), vec![&["wrong"], password, login]),
+    ] {
+      let server = Server {
+        certificate: Some(certificate),
+        ..mock.server()
+      };
+      let mut memory = Memory::default();
+      let (result, prompts) = sign_in_again(server.clone(), &mut memory, &answers).await;
+      assert!(result.unwrap().identity.is_some());
+      assert_eq!(prompts.len(), answers.len());
+      let (result, prompts) = sign_in_again(server, &mut memory, &[]).await;
+      assert!(result.is_ok() && prompts.is_empty());
+    }
+    let (result, _) = sign_in(mock.server(), &[]).await;
+    let kind = ServerTlsErrorKind::from_error(&result.err().unwrap());
+    assert_eq!(kind, Some(ServerTlsErrorKind::ClientCertificateRequired));
+  }
+
+  #[test]
+  fn picked_certificates_are_checked() {
+    assert!(!check_certificate(&identity("rsa-cert.pem", None)).unwrap());
+    assert!(check_certificate(&identity("rsa-cert.pem", Some("rsa-pkcs8.pem"))).unwrap());
+    // Needs a password, which is asked for when connecting.
+    assert!(check_certificate(&identity("modern.p12", None)).unwrap());
+    assert!(check_certificate(&identity("rsa-cert.pem", Some("ec-pkcs8.pem"))).is_err());
+    assert!(check_certificate(&identity("README.md", None)).is_err());
   }
 
   #[tokio::test]

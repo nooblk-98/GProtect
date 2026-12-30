@@ -7,8 +7,8 @@ use objc2_foundation::{NSBundle, NSDate, NSError, NSRunLoop, NSString, NSURL};
 
 const CALLBACK_SCHEME: &str = "globalprotectcallback";
 const CALLBACK_URL: &str = "globalprotectcallback:";
-const HANDLER_BUNDLE_ID: &str = "com.yuezk.gpauth";
-const LOGIN_APP_NAME: &str = "GP Connect Login.app";
+/// GProtect itself takes the link and passes it to `gpauth auth-callback`.
+const HANDLER_BUNDLE_ID: &str = "io.github.nooblk98.gprotect";
 
 #[link(name = "CoreServices", kind = "framework")]
 unsafe extern "C" {
@@ -31,9 +31,7 @@ fn set_auth_callback_handler() -> anyhow::Result<()> {
     return Ok(());
   }
 
-  let app_path = app_paths
-    .first()
-    .context("GP Connect Login.app is required for external-browser authentication; install GP Connect")?;
+  let app_path = app_paths.first().context("Browser sign-in needs the GProtect app")?;
   let app_url = file_url(app_path);
   register_app(&app_url)?;
   let (sender, receiver) = mpsc::channel();
@@ -74,11 +72,10 @@ fn set_auth_callback_handler() -> anyhow::Result<()> {
 }
 
 fn register_app(app_url: &NSURL) -> anyhow::Result<()> {
-  // A nested application is not necessarily known to LaunchServices until it
-  // has been launched. Register it explicitly before assigning its URL scheme.
+  // LaunchServices may not know this copy of the app yet, or may know an older one.
   let status = unsafe { LSRegisterURL(app_url as *const NSURL as *const c_void, 1) };
   if status != 0 {
-    bail!("Failed to register GP Connect Login.app with LaunchServices (OSStatus {status})");
+    bail!("Failed to register GProtect with LaunchServices (OSStatus {status})");
   }
   Ok(())
 }
@@ -91,34 +88,16 @@ fn current_handler(workspace: &NSWorkspace) -> Option<(String, PathBuf)> {
   Some((identifier, path))
 }
 
+/// The app bundle that this program is part of.
 fn callback_app_paths() -> Vec<PathBuf> {
-  let mut candidates = Vec::new();
-
-  if let Ok(executable) = std::env::current_exe() {
-    for path in executable.ancestors() {
-      if path.file_name() == Some(OsStr::new("Helpers")) {
-        candidates.push(path.join(LOGIN_APP_NAME));
-      }
-      if path.extension() == Some(OsStr::new("app")) {
-        candidates.push(path.to_path_buf());
-      }
-    }
-  }
-
-  if let Some(user_dir) = std::env::var_os("HOME").filter(|path| !path.is_empty()) {
-    let applications = PathBuf::from(user_dir).join("Applications");
-    candidates.push(
-      applications
-        .join("GP Connect.app/Contents/Helpers")
-        .join(LOGIN_APP_NAME),
-    );
-  }
-
-  candidates.push(PathBuf::from("/Applications/GP Connect.app/Contents/Helpers").join(LOGIN_APP_NAME));
-
-  candidates
-    .into_iter()
-    .filter(|path| path.is_dir() && bundle_identifier(&file_url(path)).as_deref() == Some(HANDLER_BUNDLE_ID))
+  let Ok(executable) = std::env::current_exe() else {
+    return Vec::new();
+  };
+  executable
+    .ancestors()
+    .filter(|path| path.extension() == Some(OsStr::new("app")))
+    .filter(|path| bundle_identifier(&file_url(path)).as_deref() == Some(HANDLER_BUNDLE_ID))
+    .map(PathBuf::from)
     .collect()
 }
 

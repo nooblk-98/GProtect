@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.1.3
+
+### Added
+
+- **Automatic reconnect.** The VPN comes back after sleep, a Wi-Fi change or a dropped connection. If the sign-in has expired, the app signs in again by itself when it can, without another administrator prompt. Turn it off with **Reconnect automatically** in the menu.
+- **Sign-in with your own browser**, so security keys, passkeys and saved passwords work. Turn on **Sign in with my browser** in the menu. Your organization's server has to allow it. If it doesn't, the app uses its own sign-in window.
+- **Client certificates** from a `.p12`, `.pfx` or `.pem` file.
+- **Start with the computer**, with an option to connect the VPN right away.
+
+### Changed
+
+- While reconnecting is on, your password stays in memory until you disconnect. It is still never saved.
+
+### Known limits
+
+- The features new in this version have been tested only on Linux, with a test server. Earlier versions have been tested on real Windows and Mac computers, but these features haven't been tried there yet.
+- Client certificates on smart cards, or in the Windows or Mac certificate store, aren't supported yet.
+- The installers aren't signed, so Windows and macOS show a warning the first time. The README explains how to continue.
+- There is no version for Intel Macs.
+
 ## 1.1.2
 
 ### Added
@@ -8,7 +28,7 @@
 
 ### Known limits
 
-- Connecting has been tested only with a test server, on Linux. The Mac app has been tried on a real Mac. The Windows installers are built and tested automatically, but nobody has tried them on a real PC yet.
+- Connecting has been tested only with a test server, on Linux. After this release, the app was also reported working on real Windows and Mac computers.
 - The installers aren't signed, so Windows and macOS show a warning the first time. The README explains how to continue.
 - There is no version for Intel Macs.
 - Client certificates, and security keys that need your own browser, aren't supported yet.

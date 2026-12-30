@@ -10,7 +10,8 @@ use anyhow::{Context, bail};
 use log::warn;
 
 const MIME_TYPE: &str = "x-scheme-handler/globalprotectcallback";
-const HANDLER: &str = "gpgui.desktop";
+// Installed by the GProtect packages.
+const HANDLER: &str = "io.github.nooblk98.gprotect.sign-in.desktop";
 
 pub fn ensure_auth_callback_handler() -> anyhow::Result<()> {
   ensure_lxqt_mime_tool()?;
@@ -178,7 +179,7 @@ mod tests {
     let contents = "# Comment\r\n[Added Associations]\r\nx-scheme-handler/globalprotectcallback=other.desktop;\r\n[Default Applications]\r\ntext/plain=editor.desktop;\r\n x-scheme-handler/globalprotectcallback =old.desktop;backup.desktop;";
     assert_eq!(
       replace_callback_default(contents).unwrap(),
-      "# Comment\r\n[Added Associations]\r\nx-scheme-handler/globalprotectcallback=other.desktop;\r\n[Default Applications]\r\ntext/plain=editor.desktop;\r\n x-scheme-handler/globalprotectcallback =gpgui.desktop;",
+      "# Comment\r\n[Added Associations]\r\nx-scheme-handler/globalprotectcallback=other.desktop;\r\n[Default Applications]\r\ntext/plain=editor.desktop;\r\n x-scheme-handler/globalprotectcallback =io.github.nooblk98.gprotect.sign-in.desktop;",
     );
     assert!(
       replace_callback_default("[Added Associations]\nx-scheme-handler/globalprotectcallback=old.desktop;\n").is_none()
@@ -200,7 +201,7 @@ mod tests {
     update_desktop_override(config, OsStr::new("Other:Niri:Fallback")).unwrap();
     assert_eq!(
       fs::read_to_string(config.join("niri-mimeapps.list")).unwrap(),
-      "[Default Applications]\nx-scheme-handler/globalprotectcallback=gpgui.desktop;\n"
+      "[Default Applications]\nx-scheme-handler/globalprotectcallback=io.github.nooblk98.gprotect.sign-in.desktop;\n"
     );
     assert_eq!(
       fs::read_to_string(config.join("fallback-mimeapps.list")).unwrap(),
@@ -234,7 +235,11 @@ mod tests {
     update_desktop_override(directory.path(), OsStr::new("Niri")).unwrap();
     assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
     assert_eq!(fs::metadata(&target).unwrap().permissions().mode() & 0o777, 0o640);
-    assert!(fs::read_to_string(&target).unwrap().contains("=gpgui.desktop;"));
+    assert!(
+      fs::read_to_string(&target)
+        .unwrap()
+        .contains("=io.github.nooblk98.gprotect.sign-in.desktop;")
+    );
   }
 
   #[test]
@@ -290,13 +295,13 @@ fi
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(
       fs::read_to_string(config.join("niri-mimeapps.list")).unwrap(),
-      "# Keep this comment\n[Default Applications]\ntext/plain=editor.desktop;\nx-scheme-handler/globalprotectcallback=gpgui.desktop;\n[Added Associations]\ntext/html=browser.desktop;\n",
+      "# Keep this comment\n[Default Applications]\ntext/plain=editor.desktop;\nx-scheme-handler/globalprotectcallback=io.github.nooblk98.gprotect.sign-in.desktop;\n[Added Associations]\ntext/html=browser.desktop;\n",
     );
   }
 
   #[test]
   fn replaces_any_other_callback_handler() {
-    assert!(!should_register_handler("gpgui.desktop"));
+    assert!(!should_register_handler("io.github.nooblk98.gprotect.sign-in.desktop"));
     assert!(should_register_handler(""));
     assert!(should_register_handler("gpauth.desktop"));
     assert!(should_register_handler("other-vpn.desktop"));
