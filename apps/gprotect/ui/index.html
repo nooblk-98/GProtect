@@ -8,6 +8,10 @@
     <script type="module" src="main.js"></script>
   </head>
   <body>
+    <svg id="pattern" viewBox="0 0 360 480" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <path class="back" d="M64 40L47 69.4L13 69.4L-4 40L13 10.6L47 10.6ZM114 118L103 137.1L81 137.1L70 118L81 98.9L103 98.9ZM38 150L23 176L-7 176L-22 150L-7 124L23 124ZM90 232L71 264.9L33 264.9L14 232L33 199.1L71 199.1ZM44 330L31 352.5L5 352.5L-8 330L5 307.5L31 307.5ZM118 372L101 401.4L67 401.4L50 372L67 342.6L101 342.6ZM60 446L45 472L15 472L0 446L15 420L45 420ZM360 96L341 128.9L303 128.9L284 96L303 63.1L341 63.1ZM292 30L280 50.8L256 50.8L244 30L256 9.2L280 9.2ZM380 190L366 214.2L338 214.2L324 190L338 165.8L366 165.8ZM326 250L311 276L281 276L266 250L281 224L311 224ZM376 322L358 353.2L322 353.2L304 322L322 290.8L358 290.8ZM302 404L289 426.5L263 426.5L250 404L263 381.5L289 381.5ZM364 440L349 466L319 466L304 440L319 414L349 414ZM47 69.4L81 98.9M81 137.1L38 150M23 176L33 199.1M33 264.9L31 307.5M44 330L67 342.6M67 401.4L45 420M303 63.1L280 50.8M341 128.9L338 165.8M338 214.2L311 224M311 276L322 290.8M322 353.2L289 381.5M302 404L319 414" />
+      <path class="front" d="M81 72L73.5 85L58.5 85L51 72L58.5 59L73.5 59ZM34 96L24 113.3L4 113.3L-6 96L4 78.7L24 78.7ZM71 166L58.5 187.7L33.5 187.7L21 166L33.5 144.3L58.5 144.3ZM109 196L104.5 203.8L95.5 203.8L91 196L95.5 188.2L104.5 188.2ZM29 246L20.5 260.7L3.5 260.7L-5 246L3.5 231.3L20.5 231.3ZM90 300L80 317.3L60 317.3L50 300L60 282.7L80 282.7ZM50 384L39 403.1L17 403.1L6 384L17 364.9L39 364.9ZM107 424L101.5 433.5L90.5 433.5L85 424L90.5 414.5L101.5 414.5ZM20 452L14 462.4L2 462.4L-4 452L2 441.6L14 441.6ZM318 62L308 79.3L288 79.3L278 62L288 44.7L308 44.7ZM359 42L352.5 53.3L339.5 53.3L333 42L339.5 30.7L352.5 30.7ZM364 142L352 162.8L328 162.8L316 142L328 121.2L352 121.2ZM292 170L287 178.7L277 178.7L272 170L277 161.3L287 161.3ZM335 216L326.5 230.7L309.5 230.7L301 216L309.5 201.3L326.5 201.3ZM368 264L361 276.1L347 276.1L340 264L347 251.9L361 251.9ZM324 316L312 336.8L288 336.8L276 316L288 295.2L312 295.2ZM271 362L266.5 369.8L257.5 369.8L253 362L257.5 354.2L266.5 354.2ZM360 378L351 393.6L333 393.6L324 378L333 362.4L351 362.4ZM322 440L314 453.9L298 453.9L290 440L298 426.1L314 426.1ZM58.5 85L34 96M24 113.3L33.5 144.3M71 166L95.5 188.2M33.5 187.7L20.5 231.3M20.5 260.7L60 282.7M60 317.3L39 364.9M39 403.1L85 424M17 403.1L14 441.6M318 62L339.5 53.3M308 79.3L328 121.2M316 142L287 161.3M328 162.8L326.5 201.3M326.5 230.7L347 251.9M309.5 230.7L312 295.2M288 336.8L266.5 354.2M312 336.8L333 362.4M333 393.6L314 426.1" />
+    </svg>
     <button id="more" class="icon-button" aria-label="More options" aria-haspopup="true" aria-expanded="false">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" /></svg>
     </button>
@@ -21,6 +25,8 @@
         <label class="menu-item"><input id="browser" type="checkbox" /> Sign in with my browser</label>
         <label class="menu-item"><input id="hip" type="checkbox" /> Send host report (HIP)</label>
         <label class="menu-item"><input id="trust" type="checkbox" /> Accept any certificate</label>
+        <label class="menu-item"><input id="remember" type="checkbox" /> Remember my sign-in</label>
+        <button id="forget" class="menu-item">Forget saved sign-in</button>
         <button id="certificate" class="menu-item"></button>
         <button id="certificate-remove" class="menu-item">Remove certificate</button>
         <hr />
@@ -55,27 +61,48 @@
           <button id="profile-add" class="menu-item">Add a profile…</button>
         </div>
       </div>
-      <p id="detail"></p>
 
-      <!-- Only until there is a profile. -->
-      <form id="server-form">
-        <label class="mode"><span class="sr">Server type</span>
-          <select id="mode">
-            <option value="portal">Portal</option>
-            <option value="gateway">Gateway</option>
-          </select>
-        </label>
-        <input id="address" aria-label="VPN server address" placeholder="vpn.example.com" autocomplete="off" autocapitalize="off" spellcheck="false" />
-      </form>
+      <!-- One size in every state, so that nothing around it moves. -->
+      <div id="panel">
+        <p id="detail"></p>
+        <!-- Only until there is a profile. -->
+        <form id="server-form">
+          <div class="row">
+            <label><span class="sr">Server type</span>
+              <select id="mode">
+                <option value="portal">Portal</option>
+                <option value="gateway">Gateway</option>
+              </select>
+            </label>
+          </div>
+          <input id="address" aria-label="VPN server address" placeholder="vpn.example.com" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        </form>
 
-      <label id="gateway-field">Gateway<select id="gateway" class="field"></select></label>
+        <div id="server">
+          <div id="server-row" class="row">
+            <span id="server-mode"></span>
+            <label id="gateway-field"><span class="sr">Gateway</span><select id="gateway"></select></label>
+          </div>
+          <button id="server-address" title="Edit this profile"></button>
+        </div>
 
-      <dl id="facts">
-        <div><dt>Time</dt><dd id="duration"></dd></div>
-        <div><dt>VPN address</dt><dd id="ip"></dd></div>
-        <div><dt>Received</dt><dd id="received"></dd></div>
-        <div><dt>Sent</dt><dd id="sent"></dd></div>
-      </dl>
+        <div id="facts">
+          <dl>
+            <div><dt>Gateway</dt><dd id="gateway-name"></dd></div>
+            <div><dt>Time</dt><dd id="duration"></dd></div>
+            <div class="whole"><dt>VPN address</dt><dd id="ip"></dd></div>
+          </dl>
+          <svg id="graph" viewBox="0 0 312 40" preserveAspectRatio="none" role="img" aria-label="Download and upload speed in the last minute">
+            <path id="graph-area" />
+            <path id="graph-down" />
+            <path id="graph-up" />
+          </svg>
+          <dl>
+            <div class="down"><dt>Download · <span id="received"></span></dt><dd id="speed-down"></dd></div>
+            <div class="up"><dt>Upload · <span id="sent"></span></dt><dd id="speed-up"></dd></div>
+          </dl>
+        </div>
+      </div>
 
       <button id="action" class="primary"></button>
       <p id="error" role="alert"></p>

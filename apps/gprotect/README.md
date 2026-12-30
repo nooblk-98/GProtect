@@ -35,7 +35,25 @@ tunnel as lost. The window then signs in again and sends the new session to the
 helper that is still running, so there is no second administrator prompt.
 
 What the server accepted (passwords, the portal's cookie and the unlocked client
-certificate) is kept in memory for this until the VPN is turned off.
+certificate) is also kept in memory for this until the VPN is turned off.
+
+## Saved sign-ins
+
+[`vault.rs`](src-tauri/src/vault.rs) keeps what the server accepted in the
+system's password store, under the service `GProtect`: passwords by server
+address, the client certificate's password, and the portal's cookie after a web
+sign-in. The cookie works until the portal says it has expired, and only some
+portals give one. `settings.json` only lists which of these exist.
+
+A refused password is deleted before the user is asked again, so it is never
+repeated. The app has only an ad-hoc signature on macOS, so the keychain sees
+every version as a different app and asks the user again after an update.
+
+With **Accept any certificate** on, a saved password goes to whatever answers at
+the address, without the user typing it.
+
+`cargo test` checks the real store on Windows and macOS. On Linux, use
+`cargo test -p gprotect -- --ignored` in a desktop session.
 
 ## Browser sign-in
 

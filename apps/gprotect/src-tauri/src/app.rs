@@ -19,10 +19,11 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-  config::{Config, GatewayEntry, Server},
+  config::{CertificateFile, Config, Details, GatewayEntry, Server},
   helper::Helper,
   sign_in::{Memory, Prompt, SignIn, SignedIn, Update, is_cancelled, is_rejection},
   update::{self, UpdateState},
+  vault::{self, Kind, Saved},
 };
 
 /// Time for the helper to log out and restore the network settings.
@@ -36,6 +37,11 @@ const MAX_FAILURES: usize = 3;
 
 /// A tunnel that ends sooner than this counts as a failed attempt.
 const STABLE_AFTER: Duration = Duration::from_secs(60);
+
+#[cfg(target_os = "linux")]
+const NOT_SAVED: &str = "Your password couldn’t be saved. That needs a keyring, such as GNOME Keyring or KWallet";
+#[cfg(not(target_os = "linux"))]
+const NOT_SAVED: &str = "Your password couldn’t be saved, so you will be asked for it next time";
 
 const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 
@@ -78,6 +84,8 @@ pub struct View {
   pub step: String,
   pub prompt: Option<Prompt>,
   pub error: Option<Failure>,
+  /// The connection is fine, but the user should know this.
+  pub warning: Option<&'static str>,
   pub gateway: Option<GatewayEntry>,
   pub tunnel: TunnelInfo,
   /// Unix time in seconds.
@@ -111,6 +119,7 @@ pub struct App {
   config_path: PathBuf,
   runtime_directory: PathBuf,
   status: watch::Sender<Status>,
+  vault: vault::Worker,
 }
 
 impl App {
@@ -135,6 +144,7 @@ impl App {
       config_path,
       runtime_directory,
       status: watch::channel(Status::Disconnected).0,
+      vault: vault::Worker::start(),
     }
   }
 
@@ -191,6 +201,137 @@ impl App {
     drop(inner);
     self.publish(view);
     result
+  }
+
+  /// Changes or adds a profile. What was saved for an old address is forgotten.
+  pub fn save_profile(&self, id: Option<u32>, details: Details) -> anyhow::Result<u32> {
+    let mut moved = false;
+    let id = self.configure_profiles(|config| {
+      let address = |config: &mut Config, id| config.find(id).map(|server| server.address.clone());
+      let before = id.and_then(|id| address(config, id));
+      let id = config.save_profile(id, details)?;
+      moved = before.is_some() && before != address(config, id);
+      Ok(id)
+    })?;
+    if moved {
+      self.erase(id, &Kind::ALL);
+    }
+    Ok(id)
+  }
+
+  pub fn remove_profile(&self, id: u32) -> anyhow::Result<()> {
+    self.configure_profiles(|config| {
+      config.remove(id);
+      Ok(())
+    })?;
+    self.erase(id, &Kind::ALL);
+    Ok(())
+  }
+
+  pub fn set_certificate(&self, id: u32, certificate: Option<CertificateFile>) {
+    self.configure(|config| {
+      if let Some(server) = config.find(id) {
+        server.certificate = certificate;
+      }
+    });
+    self.erase(id, &[Kind::Certificate]);
+  }
+
+  /// Turning it off also forgets what was saved.
+  pub async fn set_remember(&self, id: u32, remember: bool) -> anyhow::Result<()> {
+    self.configure(|config| {
+      if let Some(server) = config.find(id) {
+        server.ask_sign_in = !remember;
+      }
+    });
+    if remember { Ok(()) } else { self.forget(id).await }
+  }
+
+  pub async fn forget(&self, id: u32) -> anyhow::Result<()> {
+    self
+      .erase(id, &Kind::ALL)
+      .await?
+      .context("The saved sign-in is no longer used, but could not be removed from this computer’s password store")
+  }
+
+  /// Removes saved sign-ins, which are not used from this moment on. The
+  /// receiver is only for telling the user whether it worked.
+  fn erase(&self, id: u32, kinds: &'static [Kind]) -> oneshot::Receiver<anyhow::Result<()>> {
+    let (done, result) = oneshot::channel();
+    let app = self.clone();
+    self.vault.run(move || {
+      // Here, after any save that was still waiting.
+      app.configure(|config| {
+        if let Some(server) = config.find(id) {
+          server.saved.retain(|kind| !kinds.contains(kind));
+        }
+      });
+      let mut result = Ok(());
+      for kind in kinds {
+        if let Err(error) = vault::write(id, *kind, None) {
+          log::warn!("Could not remove a saved sign-in ({kind:?}): {error:#}");
+          result = Err(error);
+        }
+      }
+      let _ = done.send(result);
+    });
+    result
+  }
+
+  /// Saves what the server accepted, or removes what it refused.
+  fn keep(&self, id: u32, kind: Kind, value: Option<Vec<u8>>) {
+    let app = self.clone();
+    self.vault.run(move || {
+      let remember = app
+        .inner
+        .lock()
+        .unwrap()
+        .config
+        .find(id)
+        .is_some_and(|server| !server.ask_sign_in);
+      if value.is_some() && !remember {
+        return;
+      }
+      let result = vault::write(id, kind, value.as_deref());
+      let saved = value.is_some() && result.is_ok();
+      app.configure(|config| {
+        if let Some(server) = config.find(id) {
+          if saved {
+            server.saved.insert(kind);
+          } else {
+            server.saved.remove(&kind);
+          }
+        }
+      });
+      if let Err(error) = result {
+        log::warn!("Could not change the saved sign-in ({kind:?}): {error:#}");
+        // A web sign-in only lasts a while anyway.
+        if value.is_some() && kind != Kind::Web {
+          app.update(|view| view.warning = Some(NOT_SAVED));
+        }
+      }
+    });
+  }
+
+  /// What was saved for this profile. The system may ask the user to allow it.
+  async fn saved(&self, id: u32, cancel: &CancellationToken) -> anyhow::Result<Saved> {
+    let kinds: Vec<Kind> = match self.inner.lock().unwrap().config.find(id) {
+      Some(server) if !server.ask_sign_in => server.saved.iter().copied().collect(),
+      _ => Vec::new(),
+    };
+    if kinds.is_empty() {
+      return Ok(Saved::default());
+    }
+    self.update(|view| view.step = "Getting your saved sign-in".into());
+    let (sender, saved) = oneshot::channel();
+    self.vault.run(move || {
+      let _ = sender.send(Saved::load(id, &kinds));
+    });
+    tokio::select! {
+      biased;
+      _ = cancel.cancelled() => Err(AuthenticationCancelled.into()),
+      saved = saved => Ok(saved?),
+    }
   }
 
   pub fn set_autostart(&self, enabled: bool) -> anyhow::Result<()> {
@@ -384,7 +525,7 @@ impl App {
 
   /// Signs in and keeps the tunnel open until the user disconnects.
   async fn session(&self, server: Server, cancel: CancellationToken, patient: bool) -> anyhow::Result<()> {
-    let mut memory = Memory::default();
+    let mut memory = None;
     let mut helper = None;
     let mut retrying = patient;
     let mut failures = 0;
@@ -412,7 +553,11 @@ impl App {
         Err(error) => {
           if !is_offline(&error) {
             // Repeating this would ask the user for the same things again.
-            failures = if memory.asked { MAX_FAILURES } else { failures + 1 };
+            failures = if memory.as_ref().is_some_and(|memory: &Memory| memory.asked) {
+              MAX_FAILURES
+            } else {
+              failures + 1
+            };
           }
           error
         }
@@ -438,14 +583,18 @@ impl App {
   async fn attempt(
     &self,
     server: &Server,
-    memory: &mut Memory,
+    memory: &mut Option<Memory>,
     helper: &mut Option<Helper>,
     cancel: &CancellationToken,
   ) -> anyhow::Result<(End, Duration)> {
-    let signed_in = self.sign_in(server.clone(), memory, cancel).await?;
+    if memory.is_none() {
+      *memory = Some(Memory::new(self.saved(server.id, cancel).await?));
+    }
+    let known = memory.as_mut().context("There is no memory")?;
+    let signed_in = self.sign_in(server.clone(), known, cancel).await?;
     let persistent = self.inner.lock().unwrap().config.auto_reconnect;
     if !persistent {
-      *memory = Memory::default();
+      *memory = None;
     }
     let gateway = signed_in.gateway;
     self.update(|view| view.gateway = Some(gateway.clone()));
@@ -529,6 +678,7 @@ impl App {
           server.username = username;
         }
       }),
+      Update::Keep(kind, value) => self.keep(id, kind, value),
       Update::Gateways(gateways) => self.configure(|config| {
         if let Some(server) = config.find(id) {
           server.gateways = gateways;

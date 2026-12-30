@@ -5,6 +5,7 @@ mod config;
 mod helper;
 mod sign_in;
 mod update;
+mod vault;
 
 use std::{fs::OpenOptions, io::Write, path::PathBuf, time::Duration};
 
@@ -39,9 +40,7 @@ fn connect(app: State<App>, id: u32) {
 /// Adds a profile when there is no id. Returns the id.
 #[tauri::command]
 fn save_profile(app: State<App>, id: Option<u32>, details: Details) -> Result<u32, String> {
-  app
-    .configure_profiles(|config| config.save_profile(id, details))
-    .map_err(|error| error.to_string())
+  app.save_profile(id, details).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -56,12 +55,17 @@ fn select_profile(app: State<App>, id: u32) -> Result<(), String> {
 
 #[tauri::command]
 fn remove_profile(app: State<App>, id: u32) -> Result<(), String> {
-  app
-    .configure_profiles(|config| {
-      config.remove(id);
-      Ok(())
-    })
-    .map_err(|error| error.to_string())
+  app.remove_profile(id).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn set_remember(app: State<'_, App>, id: u32, remember: bool) -> Result<(), String> {
+  app.set_remember(id, remember).await.map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn forget_sign_in(app: State<'_, App>, id: u32) -> Result<(), String> {
+  app.forget(id).await.map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -116,22 +120,14 @@ async fn choose_certificate(handle: AppHandle, app: State<'_, App>, id: u32) -> 
     .map_err(|error| error.to_string())?
     .map_err(|error| error.to_string())?;
   if certificate.is_some() {
-    app.configure(|config| {
-      if let Some(server) = config.find(id) {
-        server.certificate = certificate;
-      }
-    });
+    app.set_certificate(id, certificate);
   }
   Ok(())
 }
 
 #[tauri::command]
 fn remove_certificate(app: State<App>, id: u32) {
-  app.configure(|config| {
-    if let Some(server) = config.find(id) {
-      server.certificate = None;
-    }
-  });
+  app.set_certificate(id, None);
 }
 
 fn pick_certificate(handle: &AppHandle) -> anyhow::Result<Option<CertificateFile>> {
@@ -313,6 +309,8 @@ fn main() -> anyhow::Result<()> {
       save_profile,
       select_profile,
       remove_profile,
+      set_remember,
+      forget_sign_in,
       disconnect,
       answer,
       set_gateway,

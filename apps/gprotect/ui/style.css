@@ -11,6 +11,9 @@
   --on-accent: #fff;
   --ok: #107c41;
   --danger: #b3261e;
+  --upload: #8a4b00;
+  --pattern-front: rgb(72 62 160 / 34%);
+  --pattern-back: rgb(38 150 160 / 24%);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -26,6 +29,9 @@
     --on-accent: #0b1f38;
     --ok: #63c98d;
     --danger: #ff9a91;
+    --upload: #ffbf69;
+    --pattern-front: rgb(160 170 255 / 30%);
+    --pattern-back: rgb(90 210 210 / 18%);
   }
 }
 
@@ -120,13 +126,36 @@ button:hover:enabled {
   clip-path: inset(50%);
 }
 
+#pattern {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  pointer-events: none;
+  /* Faint behind the text in the middle. */
+  mask-image: linear-gradient(to right, #000, rgb(0 0 0 / 15%) 40% 60%, #000);
+}
+
+#pattern .front {
+  stroke: var(--pattern-front);
+  stroke-width: 1.2;
+}
+
+#pattern .back {
+  stroke: var(--pattern-back);
+  stroke-width: 1.8;
+}
+
 main {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   flex: 1;
   min-height: 0;
-  padding: 36px 24px 0;
+  padding: 0 24px;
 }
 
 #update {
@@ -175,6 +204,7 @@ footer {
   height: 34px;
   padding: 0 14px 0 24px;
   border-top: 1px solid var(--border);
+  background: var(--background);
   color: var(--muted);
   font-size: 12px;
 }
@@ -213,6 +243,8 @@ footer {
   top: 44px;
   left: 12px;
   width: 240px;
+  max-height: calc(100vh - 52px);
+  overflow-y: auto;
 }
 
 .menu-item {
@@ -258,16 +290,50 @@ hr {
   display: grid;
   flex: none;
   place-items: center;
-  width: 112px;
-  height: 112px;
+  width: 104px;
+  height: 104px;
   border: 2px solid currentColor;
   border-radius: 50%;
   background: color-mix(in srgb, currentColor 8%, transparent);
   color: var(--muted);
 }
 
+/* Makes room for the graph, a message, an update, or more of these. The panel
+   grows by as much as the badge shrinks, so the button stays where it was. */
+body:has(#facts:not([hidden])) {
+  & #badge {
+    width: 84px;
+    height: 84px;
+  }
+
+  & #panel {
+    height: 132px;
+  }
+}
+
+body:has(#error:not(:empty)) #badge {
+  width: 84px;
+  height: 84px;
+}
+
+body:has(#update:not([hidden])) #badge {
+  width: 68px;
+  height: 68px;
+}
+
+body:has(#update:not([hidden])):has(#error:not(:empty)) {
+  & #badge {
+    width: 52px;
+    height: 52px;
+  }
+
+  & #error {
+    -webkit-line-clamp: 2;
+  }
+}
+
 #badge svg {
-  width: 58px;
+  width: 52%;
   fill: none;
   stroke: currentColor;
   stroke-width: 3.4;
@@ -314,8 +380,7 @@ h1 {
 }
 
 #detail {
-  /* Keeps the button at the bottom, whatever is above it. */
-  margin: 2px 0 auto;
+  margin: 0;
   color: var(--muted);
   text-align: center;
   overflow-wrap: anywhere;
@@ -402,7 +467,7 @@ option {
 }
 
 #profile-list {
-  max-height: 152px;
+  max-height: 148px;
   overflow-y: auto;
 }
 
@@ -426,16 +491,52 @@ option {
   background-color: var(--hover);
 }
 
-#server-form,
-#gateway-field,
-#server-form,
-#facts {
+#panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
   width: 100%;
+  height: 112px;
+  margin: 10px 0;
 }
 
-.mode select {
-  margin-left: -4px;
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 30px;
   color: var(--muted);
+}
+
+.row select {
+  max-width: 220px;
+  color: inherit;
+  text-overflow: ellipsis;
+}
+
+#mode {
+  margin-left: -10px;
+}
+
+#gateway {
+  margin-right: -8px;
+}
+
+#server-address:disabled {
+  color: var(--muted);
+}
+
+#server-address {
+  width: 100%;
+  margin-top: 4px;
+  padding: 9px 12px;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 input:not([type="checkbox"]) {
@@ -448,9 +549,67 @@ input:not([type="checkbox"]) {
 }
 
 #facts {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+#facts dl {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+}
+
+#facts dl div {
+  flex: 1;
+  min-width: 0;
+}
+
+#facts dl .whole {
+  flex: none;
+}
+
+#facts dt,
+#facts dd {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#graph {
+  width: 100%;
+  height: 44px;
+  padding: 2px 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+#graph path {
+  vector-effect: non-scaling-stroke;
+}
+
+#graph-area {
+  fill: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+#graph-down {
+  stroke: var(--accent);
+}
+
+#graph-up {
+  stroke: var(--upload);
+}
+
+.down dd {
+  color: var(--accent);
+}
+
+.up dd {
+  color: var(--upload);
 }
 
 dt {
@@ -461,19 +620,18 @@ dt {
 dd {
   margin: 0;
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
   user-select: text;
 }
 
 #action {
   width: 100%;
-  margin-top: 14px;
   padding: 10px;
 }
 
 #error {
   display: -webkit-box;
-  height: 60px;
+  flex: none;
+  max-width: 100%;
   margin: 10px 0 0;
   overflow: hidden;
   -webkit-box-orient: vertical;
@@ -484,12 +642,15 @@ dd {
   user-select: text;
 }
 
-#error.short {
-  height: auto;
+#error:empty {
+  display: none;
+}
+
+#error.warning {
+  color: var(--muted);
 }
 
 #choose {
-  margin-bottom: 12px;
   margin-top: 8px;
   padding: 5px 14px;
 }
