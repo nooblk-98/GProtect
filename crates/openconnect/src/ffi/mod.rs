@@ -86,6 +86,7 @@ pub(crate) struct VpnSessionInfoRaw {
 unsafe extern "C" {
   fn vpn_write_cancel(fd: CommandHandle) -> c_int;
   fn vpn_write_statistics(fd: CommandHandle) -> c_int;
+  fn vpn_write_pause(fd: CommandHandle) -> c_int;
   #[link_name = "vpn_connect"]
   fn vpn_connect(
     options: *const ConnectOptions,
@@ -96,6 +97,15 @@ unsafe extern "C" {
 
 pub(crate) fn write_cancel(fd: CommandHandle) -> std::io::Result<()> {
   let error = unsafe { vpn_write_cancel(fd) };
+  if error == 0 {
+    Ok(())
+  } else {
+    Err(std::io::Error::from_raw_os_error(error))
+  }
+}
+
+pub(crate) fn write_pause(fd: CommandHandle) -> std::io::Result<()> {
+  let error = unsafe { vpn_write_pause(fd) };
   if error == 0 {
     Ok(())
   } else {

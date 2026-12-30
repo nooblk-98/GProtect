@@ -29,9 +29,12 @@ Type your VPN address, sign in, and you’re connected. GProtect works with comp
 
 ## Features
 
-- **Works with your usual sign-in:** a password, a verification code, or your organization’s web sign-in page.
+- **Works with your usual sign-in:** a password, a verification code, a client certificate, or your organization’s web sign-in page.
+- **Can sign in with your own browser,** so your security keys, passkeys and saved passwords work, if your organization allows it.
+- **Reconnects by itself** after sleep or a network change.
+- **Starts with your computer** if you like, and can connect right away.
 - **Picks the best gateway for you,** or lets you choose one.
-- **Remembers your servers and username.** It never saves your password.
+- **Remembers your servers and username.** It never saves your password. It keeps it in memory while the VPN is on, only to reconnect.
 - **Stays out of the way** in the system tray or menu bar while you’re connected.
 - **Restores your network settings** when you disconnect.
 - **Updates itself.** When a new version is out, press **Update** and the app does the rest.
@@ -41,16 +44,16 @@ Type your VPN address, sign in, and you’re connected. GProtect works with comp
 
 | Your computer | Download |
 | --- | --- |
-| Windows 10 or 11 (64-bit) | [Installer (.exe)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect_1.1.1_x64-setup.exe) |
-| Mac with Apple silicon, macOS 15 or later | [Disk image (.dmg)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect_1.1.1_arm64.dmg) |
-| Ubuntu 22.04 or later, Debian 12 or later | [Intel/AMD (.deb)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect_1.1.1_amd64.deb) · [ARM (.deb)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect_1.1.1_arm64.deb) |
-| Fedora | [Intel/AMD (.rpm)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect-1.1.1-1.x86_64.rpm) · [ARM (.rpm)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.1/GProtect-1.1.1-1.aarch64.rpm) |
+| Windows 10 or 11 | [Intel/AMD (.exe)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.3/GProtect_1.1.3_x64-setup.exe) · [ARM (.exe)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.3/GProtect_1.1.3_arm64-setup.exe) |
+| Mac with Apple silicon, macOS 15 or later | [Disk image (.dmg)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.3/GProtect_1.1.3_arm64.dmg) |
+| Ubuntu 22.04 or later, Debian 12 or later | [Intel/AMD (.deb)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.3/GProtect_1.1.3_amd64.deb) · [ARM (.deb)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.3/GProtect_1.1.3_arm64.deb) |
+| Fedora | [Intel/AMD (.rpm)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.3/GProtect-1.1.3-1.x86_64.rpm) · [ARM (.rpm)](https://github.com/nooblk-98/GProtect/releases/download/v1.1.3/GProtect-1.1.3-1.aarch64.rpm) |
 
 ### Supported processors
 
 | System | Intel/AMD (x64) | ARM (arm64) |
 | --- | --- | --- |
-| Windows | ✅ | Planned for the next release |
+| Windows | ✅ | ✅ |
 | macOS | Not available | ✅ Apple silicon (M1 or later) |
 | Linux | ✅ | ✅ |
 
@@ -73,8 +76,8 @@ Open the installer. The app isn’t code-signed yet, so Windows may show a blue 
 Run the line for your system in the folder you downloaded to:
 
 ```sh
-sudo apt install ./GProtect_1.1.1_*.deb   # Ubuntu, Debian
-sudo dnf install ./GProtect-1.1.1-*.rpm   # Fedora
+sudo apt install ./GProtect_1.1.3_*.deb   # Ubuntu, Debian
+sudo dnf install ./GProtect-1.1.3-*.rpm   # Fedora
 ```
 
 ## Connect
@@ -112,6 +115,10 @@ Your version is at the bottom of the window, with a button to check for updates 
 - **Gateway:** after your first sign-in, choose one under the status, or leave **Best gateway**.
 - **Saved servers:** use the arrow in the address box to switch between them.
 - **Send host report (HIP):** in the **•••** menu. Some organizations need this report about your computer before they allow access.
+- **Sign in with my browser:** in the **•••** menu. Opens your organization’s sign-in page in your own browser instead of a GProtect window. If the server doesn’t allow that, GProtect uses its own window.
+- **Choose client certificate:** in the **•••** menu. For organizations that give you a certificate file (`.p12`, `.pfx` or `.pem`). GProtect asks for its password when you connect.
+- **Reconnect automatically:** in the **•••** menu, and on from the start. When the connection drops, GProtect gets it back. If your sign-in has expired, it signs in again, and asks you only when it needs a new code or web sign-in.
+- **Start with the computer:** in the **•••** menu. GProtect starts quietly in the tray or menu bar. Turn on **Then connect the VPN** to connect to your latest server too. You still enter your password and approve the administrator prompt, because GProtect saves neither.
 - **Accept any certificate:** in the **•••** menu. Turns off certificate checks for that server, so leave it off unless your VPN administrator says otherwise.
 
 ## Troubleshooting
@@ -125,6 +132,12 @@ Check your username and password, and try again. If your organization uses codes
 **I’m connected but can’t reach some sites or apps**
 Turn on **Send host report (HIP)** in the **•••** menu and reconnect. If that doesn’t help, ask your VPN administrator whether your account has access.
 
+**“This server needs a client certificate”**
+Choose **Choose certificate…** and pick the file your organization gave you. If you don’t have one, ask your VPN administrator.
+
+**My browser signed in, but GProtect is still waiting**
+Allow the browser to open GProtect when it asks. If it didn’t ask, choose **Cancel** and connect again, or turn off **Sign in with my browser**.
+
 **An update doesn’t install**
 Try again, and approve the administrator prompt. On a Mac, GProtect must be in the **Applications** folder. You can also install the new version yourself from the [releases page](https://github.com/nooblk-98/GProtect/releases).
 
@@ -133,8 +146,8 @@ Choose **Open log** in the **•••** menu. The log shows what happened durin
 
 ## Not available yet
 
-- Sign-in with a client certificate, or with a security key that needs your own browser
-- Windows on ARM (planned for the next release) and Intel Macs
+- Client certificates on smart cards, or in the Windows or Mac certificate store. Only files work
+- Intel Macs
 
 ## Open Source Components
 

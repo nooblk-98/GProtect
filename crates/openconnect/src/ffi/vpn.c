@@ -319,6 +319,11 @@ int vpn_write_cancel(vpn_command_handle fd)
 	return write_command(fd, OC_CMD_CANCEL);
 }
 
+int vpn_write_pause(vpn_command_handle fd)
+{
+	return write_command(fd, OC_CMD_PAUSE);
+}
+
 int vpn_write_statistics(vpn_command_handle fd)
 {
 	return write_command(fd, OC_CMD_STATS);

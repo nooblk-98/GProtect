@@ -10,16 +10,19 @@ use std::{fs::OpenOptions, io::Write, path::PathBuf, time::Duration};
 
 use anyhow::Context;
 use app::{App, Status, View};
-use config::{Mode, clean_address};
+use config::{CertificateFile, Mode, clean_address};
 use tauri::{
   AppHandle, Manager, RunEvent, State, WindowEvent,
   menu::{Menu, MenuItem},
   tray::TrayIconBuilder,
 };
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 const MAIN_WINDOW: &str = "main";
+/// Passed when the app starts with the computer.
+const BACKGROUND: &str = "--background";
 
 struct LogFile(PathBuf);
 
@@ -55,13 +58,96 @@ fn set_gateway(app: State<App>, address: String, gateway: Option<String>) {
 }
 
 #[tauri::command]
-fn set_options(app: State<App>, address: String, hip: bool, trust_certificate: bool) {
+fn set_options(app: State<App>, address: String, hip: bool, trust_certificate: bool, browser: bool) {
   app.configure(|config| {
     if let Some(server) = config.find(&address) {
       server.hip = hip;
       server.trust_certificate = trust_certificate;
+      server.browser = browser;
     }
   });
+}
+
+#[tauri::command]
+fn set_settings(app: State<App>, auto_reconnect: bool, connect_at_start: bool) {
+  app.configure(|config| {
+    config.auto_reconnect = auto_reconnect;
+    config.connect_at_start = connect_at_start;
+  });
+}
+
+#[tauri::command]
+fn set_autostart(app: State<App>, enabled: bool) -> Result<(), String> {
+  app.set_autostart(enabled).map_err(|error| format!("{error:#}"))
+}
+
+/// Lets the user pick a client certificate, and its key when that is in a file
+/// of its own. Cancelling changes nothing.
+#[tauri::command]
+async fn choose_certificate(handle: AppHandle, app: State<'_, App>, address: String) -> Result<(), String> {
+  let certificate = tauri::async_runtime::spawn_blocking(move || pick_certificate(&handle))
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())?;
+  if certificate.is_some() {
+    app.configure(|config| {
+      if let Some(server) = config.find(&address) {
+        server.certificate = certificate;
+      }
+    });
+  }
+  Ok(())
+}
+
+#[tauri::command]
+fn remove_certificate(app: State<App>, address: String) {
+  app.configure(|config| {
+    if let Some(server) = config.find(&address) {
+      server.certificate = None;
+    }
+  });
+}
+
+fn pick_certificate(handle: &AppHandle) -> anyhow::Result<Option<CertificateFile>> {
+  let Some(path) = pick_file(
+    handle,
+    "Choose your client certificate",
+    &["p12", "pfx", "pem", "crt", "cer"],
+  )?
+  else {
+    return Ok(None);
+  };
+  let mut certificate = CertificateFile { path, key: None };
+  if !sign_in::check_certificate(&certificate)? {
+    certificate.key = pick_file(handle, "Choose the private key of this certificate", &["pem", "key"])?;
+    if certificate.key.is_none() {
+      return Ok(None);
+    }
+    sign_in::check_certificate(&certificate)?;
+  }
+  Ok(Some(certificate))
+}
+
+fn pick_file(handle: &AppHandle, title: &str, extensions: &[&str]) -> anyhow::Result<Option<String>> {
+  let mut dialog = handle
+    .dialog()
+    .file()
+    .set_title(title)
+    .add_filter("Certificates and keys", extensions)
+    .add_filter("All files", &["*"]);
+  if let Some(window) = handle.get_webview_window(MAIN_WINDOW) {
+    dialog = dialog.set_parent(&window);
+  }
+  let Some(file) = dialog.blocking_pick_file() else {
+    return Ok(None);
+  };
+  let path = file.into_path()?;
+  Ok(Some(
+    path
+      .to_str()
+      .context("The file’s name has unusual characters. Rename it and try again")?
+      .to_string(),
+  ))
 }
 
 #[tauri::command]
@@ -102,6 +188,7 @@ fn quit(handle: AppHandle) {
   handle.exit(0);
 }
 
+/// Shows the window, also when it is hidden or behind others.
 fn show_window(handle: &AppHandle) {
   if let Some(window) = handle.get_webview_window(MAIN_WINDOW) {
     let _ = window.show();
@@ -191,8 +278,14 @@ fn main() -> anyhow::Result<()> {
   }
 
   tauri::Builder::default()
-    .plugin(tauri_plugin_single_instance::init(|handle, _, _| show_window(handle)))
+    .plugin(tauri_plugin_single_instance::init(|handle, arguments, _| {
+      if !arguments.iter().any(|argument| argument == BACKGROUND) {
+        show_window(handle);
+      }
+    }))
     .plugin(tauri_plugin_opener::init())
+    .plugin(tauri_plugin_dialog::init())
+    .plugin(tauri_plugin_autostart::Builder::new().arg(BACKGROUND).build())
     .invoke_handler(tauri::generate_handler![
       view,
       connect,
@@ -200,6 +293,10 @@ fn main() -> anyhow::Result<()> {
       answer,
       set_gateway,
       set_options,
+      set_settings,
+      set_autostart,
+      choose_certificate,
+      remove_certificate,
       remove_server,
       open_log,
       open_repository,
@@ -224,8 +321,14 @@ fn main() -> anyhow::Result<()> {
       if let Err(error) = &tray {
         log::warn!("The tray icon is not available: {error}");
       }
-      handle.manage(HasTray(tray.is_ok()));
-      tauri::async_runtime::spawn(handle.state::<App>().inner().clone().watch_for_updates());
+      let has_tray = tray.is_ok();
+      handle.manage(HasTray(has_tray));
+      let app = handle.state::<App>().inner().clone();
+      let background = std::env::args_os().any(|argument| argument == BACKGROUND);
+      if app.started(background) || !has_tray {
+        show_window(&handle);
+      }
+      tauri::async_runtime::spawn(app.watch_for_updates());
       Ok(())
     })
     .on_window_event(|window, event| {
@@ -271,6 +374,24 @@ fn main() -> anyhow::Result<()> {
       }
       #[cfg(target_os = "macos")]
       RunEvent::Reopen { .. } => show_window(handle),
+      // The browser hands back the result of a sign-in through this app's link type.
+      #[cfg(target_os = "macos")]
+      RunEvent::Opened { urls } => {
+        for url in urls.iter().filter(|url| url.scheme() == "globalprotectcallback") {
+          let result = helper::bundled("gpauth").and_then(|gpauth| {
+            Ok(
+              std::process::Command::new(gpauth)
+                .args(["auth-callback", url.as_str()])
+                .spawn()?,
+            )
+          });
+          match result {
+            Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
+            Err(error) => log::error!("Could not finish the browser sign-in: {error:#}"),
+          }
+        }
+        show_window(handle);
+      }
       _ => {}
     });
   Ok(())

@@ -45,9 +45,10 @@ function render() {
   const online = status === "connected" || status === "reconnecting";
   document.body.dataset.status = status;
   $("status").textContent = STATUS[status];
-  $("detail").textContent = online ? (view.gateway?.name ?? "") : status === "connecting" ? view.step : "";
+  // While it reconnects there is a step only when signing in again.
+  $("detail").textContent = view.step || (online ? (view.gateway?.name ?? "") : "");
   $("server-form").hidden = online;
-  $("facts").hidden = !online;
+  $("facts").hidden = !view.connectedAt;
   for (const id of ["address", "mode", "saved"]) $(id).disabled = !idle;
   $("saved").hidden = view.servers.length === 0;
 
@@ -59,7 +60,10 @@ function render() {
 
   $("error").textContent = localError || (view.error?.untrusted ? "" : (view.error?.message ?? ""));
   $("error").title = $("error").textContent;
+  $("choose").hidden = !view.error?.needsCertificate || Boolean(localError);
+  $("error").classList.toggle("short", !$("choose").hidden);
   renderServer();
+  renderSettings();
   renderFacts();
   renderPrompt();
   renderUpdate();
@@ -107,8 +111,19 @@ function renderServer() {
     $("options-title").textContent = server.address;
     $("hip").checked = server.hip;
     $("trust").checked = server.trustCertificate;
+    $("browser").checked = server.browser;
+    const file = server.certificate?.path.split(/[\\/]/).pop();
+    $("certificate").textContent = file ? `Certificate: ${file}` : "Choose client certificate…";
+    $("certificate-remove").hidden = !file;
     $("remove").disabled = view.status !== "disconnected";
   }
+}
+
+function renderSettings() {
+  $("reconnect").checked = view.autoReconnect;
+  $("autostart").checked = view.autostart;
+  $("connect-at-start").checked = view.connectAtStart;
+  $("connect-at-start").disabled = !view.autostart;
 }
 
 function renderFacts() {
@@ -138,17 +153,22 @@ function renderPrompt() {
     $("sign-in-fields").replaceChildren();
     return;
   }
-  const password = prompt.kind === "password";
-  $("sign-in-title").textContent = password ? "Sign in" : "Verification";
+  $("sign-in-title").textContent = {
+    password: "Sign in",
+    code: "Verification",
+    certificate: "Client certificate",
+  }[prompt.kind];
   $("sign-in-message").textContent = prompt.message;
   $("sign-in-error").textContent = prompt.error ?? "";
   $("sign-in-fields").replaceChildren(
-    ...(password
-      ? [
-          field(prompt.usernameLabel, { value: prompt.username, autocapitalize: "off", spellcheck: false }),
-          field(prompt.passwordLabel, { type: "password" }),
-        ]
-      : [field("Code", { autocomplete: "one-time-code" })]),
+    ...{
+      password: () => [
+        field(prompt.usernameLabel, { value: prompt.username, autocapitalize: "off", spellcheck: false }),
+        field(prompt.passwordLabel, { type: "password" }),
+      ],
+      code: () => [field("Code", { autocomplete: "one-time-code" })],
+      certificate: () => [field("Password", { type: "password" })],
+    }[prompt.kind](),
   );
   if (!dialog.open) dialog.showModal();
   const inputs = [...dialog.querySelectorAll("input")];
@@ -218,9 +238,30 @@ $("gateway").addEventListener("change", ({ target }) =>
 );
 
 const saveOptions = () =>
-  call("set_options", { address: address(), hip: $("hip").checked, trustCertificate: $("trust").checked });
-$("hip").addEventListener("change", saveOptions);
-$("trust").addEventListener("change", saveOptions);
+  call("set_options", {
+    address: address(),
+    hip: $("hip").checked,
+    trustCertificate: $("trust").checked,
+    browser: $("browser").checked,
+  });
+for (const id of ["hip", "trust", "browser"]) $(id).addEventListener("change", saveOptions);
+
+const saveSettings = () =>
+  call("set_settings", { autoReconnect: $("reconnect").checked, connectAtStart: $("connect-at-start").checked });
+$("reconnect").addEventListener("change", saveSettings);
+$("connect-at-start").addEventListener("change", saveSettings);
+$("autostart").addEventListener("change", ({ target }) => call("set_autostart", { enabled: target.checked }));
+
+const chooseCertificate = () => {
+  closeMenus();
+  return call("choose_certificate", { address: address() });
+};
+$("certificate").addEventListener("click", chooseCertificate);
+$("certificate-remove").addEventListener("click", () => call("remove_certificate", { address: address() }));
+$("choose").addEventListener("click", async () => {
+  await chooseCertificate();
+  if (currentServer()?.certificate) connect();
+});
 $("remove").addEventListener("click", async () => {
   const removed = address();
   selectServer(view.servers.find((server) => server.address !== removed));
@@ -250,8 +291,8 @@ $("sign-in").addEventListener("cancel", (event) => {
 $("untrusted-cancel").addEventListener("click", () => $("untrusted").close());
 $("untrusted-accept").addEventListener("click", async () => {
   $("untrusted").close();
-  const { address, mode, hip } = view.servers[0];
-  await call("set_options", { address, hip, trustCertificate: true });
+  const { address, mode, hip, browser } = view.servers[0];
+  await call("set_options", { address, hip, browser, trustCertificate: true });
   await call("connect", { address, mode });
 });
 

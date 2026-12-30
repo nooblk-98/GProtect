@@ -20,6 +20,15 @@ pub struct GatewayEntry {
   pub address: String,
 }
 
+/// Where a client certificate is. Its password is never saved.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CertificateFile {
+  pub path: String,
+  /// Only when the key is in a file of its own.
+  pub key: Option<String>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Server {
@@ -34,13 +43,33 @@ pub struct Server {
   pub hip: bool,
   /// The user chose to connect although the certificate could not be verified.
   pub trust_certificate: bool,
+  /// Sign in with the user's own browser when the server allows it.
+  pub browser: bool,
+  pub certificate: Option<CertificateFile>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Config {
   /// Most recently used first.
   pub servers: Vec<Server>,
+  /// Sign in again when the VPN connection is lost.
+  pub auto_reconnect: bool,
+  /// Connect when the app starts with the computer.
+  pub connect_at_start: bool,
+  /// The app restarts for an update, and should then show its window.
+  pub updating: bool,
+}
+
+impl Default for Config {
+  fn default() -> Self {
+    Self {
+      servers: Vec::new(),
+      auto_reconnect: true,
+      connect_at_start: false,
+      updating: false,
+    }
+  }
 }
 
 impl Config {
@@ -142,6 +171,10 @@ mod tests {
     config.select("a", Mode::Gateway);
     config.save(&path).unwrap();
     assert_eq!(Config::load(&path), config);
+    // Written by version 1.1.2.
+    std::fs::write(&path, r#"{"servers":[{"address":"a","mode":"gateway","hip":true}]}"#).unwrap();
+    let old = Config::load(&path);
+    assert!(old.auto_reconnect && !old.connect_at_start && old.servers[0].hip);
     std::fs::write(&path, "{").unwrap();
     assert_eq!(Config::load(&path), Config::default());
   }

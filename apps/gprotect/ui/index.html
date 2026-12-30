@@ -18,11 +18,18 @@
     <div id="more-menu" class="popover" hidden>
       <div id="server-options">
         <p id="options-title" class="menu-title"></p>
+        <label class="menu-item"><input id="browser" type="checkbox" /> Sign in with my browser</label>
         <label class="menu-item"><input id="hip" type="checkbox" /> Send host report (HIP)</label>
         <label class="menu-item"><input id="trust" type="checkbox" /> Accept any certificate</label>
+        <button id="certificate" class="menu-item"></button>
+        <button id="certificate-remove" class="menu-item">Remove certificate</button>
         <button id="remove" class="menu-item">Remove this server</button>
         <hr />
       </div>
+      <label class="menu-item"><input id="reconnect" type="checkbox" /> Reconnect automatically</label>
+      <label class="menu-item"><input id="autostart" type="checkbox" /> Start with the computer</label>
+      <label class="menu-item nested"><input id="connect-at-start" type="checkbox" /> Then connect the VPN</label>
+      <hr />
       <button id="log" class="menu-item">Open log</button>
       <button id="quit" class="menu-item">Quit</button>
     </div>
@@ -64,6 +71,7 @@
 
       <button id="action" class="primary"></button>
       <p id="error" role="alert"></p>
+      <button id="choose">Choose certificate…</button>
     </main>
 
     <section id="update" aria-label="Update" hidden>
